@@ -699,6 +699,7 @@ code {
 }
 
 .entity-foot {
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1205,6 +1206,10 @@ tr.rule-group-row:hover td { background: var(--bg-hover); }
   color: var(--accent);
   font-weight: 500;
   margin-top: 2px;
+}
+.speed-line.idle {
+  color: var(--text-muted);
+  font-weight: 400;
 }
 .speed-muted {
   color: var(--text-muted);

@@ -857,7 +857,7 @@
           ${metricsHtml}
           <div class="entity-meta tabular">
             主机 ${g.nodeCount} · 规则 ${g.activeRuleCount}/${g.ruleCount} · 连接 ${g.activeConnections} · ↓ ${formatBytes(g.bytesIn)} ↑ ${formatBytes(g.bytesOut)}
-            ${(g.speedIn > 0 || g.speedOut > 0) ? `<div class="speed-line">实时 ↓ ${formatSpeed(g.speedIn)} · ↑ ${formatSpeed(g.speedOut)}</div>` : ''}
+            <div class="speed-line ${(g.speedIn > 0 || g.speedOut > 0) ? '' : 'idle'}">实时 ↓ ${formatSpeed(g.speedIn || 0)} · ↑ ${formatSpeed(g.speedOut || 0)}</div>
           </div>
           <div class="entity-foot">
             <button class="btn btn-secondary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加主机</button>
