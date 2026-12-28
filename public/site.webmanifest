@@ -1,7 +1,7 @@
 {
-  "name": "EC2 转发面板 · RelayGate",
-  "short_name": "EC2转发",
-  "description": "公网入口机与内网 EC2 端口转发及 SSH/RDP 管理控制台",
+  "name": "RelayGate 流量转发面板",
+  "short_name": "RelayGate",
+  "description": "多转发机 TCP/UDP 流量转发、跨区中继与远程主机管理控制台",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#070b11",

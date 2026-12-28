@@ -276,7 +276,7 @@ function runMigrations() {
 function ensureDefaultSettings() {
   const now = Date.now();
   const defaults = {
-    panel_name: 'EC2 端口转发管理面板',
+    panel_name: 'RelayGate 流量转发面板',
     public_host: '',
     port_range_start: '10000',
     port_range_end: '60000',
@@ -322,7 +322,7 @@ function ensureAdminUser() {
 
   if (!process.env.ADMIN_PASS) {
     const content = [
-      'EC2 端口转发管理面板 - 初始管理员账号（请登录后尽快修改密码并删除此文件）',
+      'RelayGate 流量转发面板 - 初始管理员账号（请登录后尽快修改密码并删除此文件）',
       `用户名: ${username}`,
       `密码: ${password}`,
       `生成时间: ${new Date(now).toISOString()}`,

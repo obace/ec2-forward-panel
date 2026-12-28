@@ -71,9 +71,9 @@ function formatSshError(err) {
   if (err.level === 'client-authentication' || /All configured authentication methods failed/i.test(msg)) {
     return 'SSH 认证失败，请检查用户名、密码或私钥是否正确';
   }
-  if (err.code === 'ECONNREFUSED') return '连接被拒绝，请确认内网 IP 和 SSH 端口正确且 sshd 已启动';
-  if (err.code === 'ETIMEDOUT' || /Timed out/i.test(msg)) return '连接超时，请检查 VPC 路由和安全组是否放行 SSH 端口';
-  if (err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH') return '网络不可达，请确认公网 EC2 与内网 EC2 在同一 VPC 或已打通路由';
+  if (err.code === 'ECONNREFUSED') return '连接被拒绝，请确认目标 IP/域名和 SSH 端口正确且 sshd 已启动';
+  if (err.code === 'ETIMEDOUT' || /Timed out/i.test(msg)) return '连接超时，请检查网络路由、防火墙或安全组是否放行 SSH 端口';
+  if (err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH') return '网络不可达，请确认转发机与目标节点之间网络已打通';
   if (/Cannot parse privateKey/i.test(msg)) return '私钥格式无效，请检查是否粘贴了完整的 OpenSSH/PEM 私钥及口令';
   return msg;
 }

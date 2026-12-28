@@ -99,7 +99,7 @@ async function run() {
   const staticHtml = await fetch(`${BASE_URL}/`);
   assert.equal(staticHtml.status, 200);
   const htmlText = await staticHtml.text();
-  assert.ok(htmlText.includes('EC2 端口转发管理面板'), 'Index HTML should load');
+  assert.ok(htmlText.includes('RelayGate 流量转发面板'), 'Index HTML should load');
   const xtermJs = await fetch(`${BASE_URL}/vendor/xterm/xterm.js`);
   assert.equal(xtermJs.status, 200, 'Local xterm.js must be served');
   console.log('   OK: auth guard & static assets');

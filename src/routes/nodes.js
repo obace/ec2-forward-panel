@@ -94,8 +94,8 @@ function validateNodeInput(body, isUpdate = false) {
   const username = String(body?.username || defaultUser).trim();
   const authType = String(body?.authType ?? body?.auth_type ?? (cred ? cred.auth_type : 'password')).toLowerCase();
 
-  if (!name) return { error: '请填写节点名称（如：内网-Web-1）' };
-  if (!host) return { error: '请填写内网 IP 或主机名' };
+  if (!name) return { error: '请填写节点名称（如：Web-节点-1）' };
+  if (!host) return { error: '请填写目标 IP 或域名' };
   if (/[\s\/\\]/.test(host)) return { error: 'IP 或主机名格式不正确' };
   if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
     return { error: '端口必须是 1-65535 之间的整数' };

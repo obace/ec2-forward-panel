@@ -65,7 +65,7 @@ function validateRuleInput(body) {
   let node = null;
   if (nodeId) {
     node = db.prepare('SELECT id, name, host, ssh_port, gateway_id FROM nodes WHERE id = ?').get(nodeId);
-    if (!node) return { error: '所选内网节点不存在' };
+    if (!node) return { error: '所选目标节点不存在' };
   }
 
   let gatewayId = body?.gatewayId ? Number(body.gatewayId) : (node?.gateway_id || localForwarder.getLocalGatewayId());
@@ -89,10 +89,10 @@ function validateRuleInput(body) {
     return { error: '公网监听端口必须是 1-65535 之间的整数' };
   }
   if (!targetHost || /[\s\/\\]/.test(targetHost)) {
-    return { error: '请填写有效的目标内网 IP 或主机名' };
+    return { error: '请填写有效的目标 IP 或域名' };
   }
   if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
-    return { error: '目标内网端口必须是 1-65535 之间的整数' };
+    return { error: '目标端口必须是 1-65535 之间的整数' };
   }
 
   return {

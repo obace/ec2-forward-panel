@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # ==============================================================================
-#  RelayGate · EC2 端口转发管理面板 — 全自动零交互一键部署脚本
+#  RelayGate · 多节点流量转发管理面板 — 全自动零交互一键部署脚本
 #  支持系统: Debian / Ubuntu / Amazon Linux 2 & 2023 / CentOS / RHEL / Rocky / Alma
 #
 #  一键安装:
@@ -52,7 +52,7 @@ print_banner() {
   printf "%s\n" "${C_CYAN}${C_BOLD} | |_) / _ \\| |/ _\` | | | | |  _ / _\` | __/ _ \\${C_RESET}"
   printf "%s\n" "${C_INDIGO}${C_BOLD} |  _ <  __/| | (_| | |_| | |_| | (_| | ||  __/${C_RESET}"
   printf "%s\n" "${C_INDIGO}${C_BOLD} |_| \\_\\___||_|\\__,_|\\__, |\\____|\\__,_|\\__\\___|${C_RESET}"
-  printf "%s\n" "${C_DIM}                     |___/  EC2 端口转发管理面板 · 全自动部署${C_RESET}"
+  printf "%s\n" "${C_DIM}                     |___/  多节点 TCP/UDP 流量转发面板 · 全自动部署${C_RESET}"
   echo ""
 }
 
@@ -391,7 +391,7 @@ chmod 600 "${INSTALL_DIR}/.env"
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=RelayGate EC2 Port Forwarding Panel
+Description=RelayGate Traffic Forwarding Panel
 After=network-online.target
 Wants=network-online.target
 
@@ -480,9 +480,9 @@ printf "  %s│%s    实时日志  %sjournalctl -u %s -f%s\n" "${C_BLUE}" "${C_R
 printf "  %s╰────────────────────────────────────────────────────────────%s\n" "${C_BLUE}" "${C_RESET}"
 echo ""
 if [ -n "${DOMAIN}" ]; then
-  printf "  %s提示:%s 1. 请确认域名 %s%s%s 已解析到 %s，并在 AWS 安全组放行 %sTCP 80 & 443%s。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${DOMAIN}" "${C_RESET}" "${PUBLIC_IP}" "${C_BOLD}" "${C_RESET}"
+  printf "  %s提示:%s 1. 请确认域名 %s%s%s 已解析到 %s，并在防火墙/安全组放行 %sTCP 80 & 443%s。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${DOMAIN}" "${C_RESET}" "${PUBLIC_IP}" "${C_BOLD}" "${C_RESET}"
 else
-  printf "  %s提示:%s 1. 请在云厂商/AWS 安全组入站规则中放行 %sTCP %s%s（如需 HTTPS 可传 DOMAIN=域名）。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${FINAL_PORT}" "${C_RESET}"
+  printf "  %s提示:%s 1. 请在云安全组或系统防火墙放行 %sTCP %s%s（如需 HTTPS 可传 DOMAIN=域名）。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${FINAL_PORT}" "${C_RESET}"
 fi
 if [ "${IS_UPGRADE}" -eq 0 ]; then
   printf "        2. 请立即保存上方随机账号密码，登录后可在「系统设置」修改，并在「转发机」添加公网节点。\n"

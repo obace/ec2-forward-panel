@@ -5,7 +5,7 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="ec2-forward-panel"
 PANEL_PORT="${PORT:-8899}"
 
-echo "=== 安装 EC2 端口转发管理面板 ==="
+echo "=== 安装 RelayGate 流量转发管理面板 ==="
 echo "安装目录: ${APP_DIR}"
 echo "监听端口: ${PANEL_PORT}"
 
@@ -82,7 +82,7 @@ fi
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=EC2 Port Forwarding Management Panel
+Description=RelayGate Traffic Forwarding Panel
 After=network-online.target
 Wants=network-online.target
 
@@ -113,6 +113,6 @@ echo ""
 if [ -f "${APP_DIR}/data/init-credentials.txt" ]; then
   cat "${APP_DIR}/data/init-credentials.txt"
 fi
-echo "请在 AWS EC2 安全组入站规则中放行面板端口 TCP ${PANEL_PORT}（以及后续创建的转发端口）。"
+echo "请在防火墙或云安全组入站规则中放行面板端口 TCP ${PANEL_PORT}（以及后续创建的转发端口）。"
 echo "管理命令: systemctl status|restart|stop ${SERVICE_NAME}"
 echo "查看日志: journalctl -u ${SERVICE_NAME} -f"

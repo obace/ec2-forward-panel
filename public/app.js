@@ -35,8 +35,8 @@
 
   const TAB_META = {
     overview: ['概览总览', '总控面板 · 多转发机实时拓扑与全网转发汇总'],
-    gateways: ['转发机', '管理公网入口网关（Relay Agent），每台转发机独立下挂内网节点'],
-    nodes: ['内网节点', '按转发机统一管理 Linux (:22) / Windows (:3389) 内网实例'],
+    gateways: ['转发机', '管理中转入口节点（Relay Agent），支持跨区与多级流量转发'],
+    nodes: ['目标节点', '统一管理公网 / 内网目标主机，支持 Linux (:22) 与 Windows (:3389)'],
     rules: ['端口转发', '各转发机独立 TCP/UDP 转发引擎，同端口跨机互不冲突'],
     credentials: ['凭据库', '加密保存可复用的 root 密码 / PEM 私钥，全局节点一键复用'],
     scripts: ['快捷脚本', '管理 FinalShell 风格内置与自定义 Web SSH 快捷命令'],
@@ -380,7 +380,7 @@
     state.forwardSummary = data.forwardSummary;
     state.exposedPorts = data.exposedPorts;
 
-    const panelName = state.settings.panel_name || 'EC2 转发面板 · RelayGate';
+    const panelName = state.settings.panel_name || 'RelayGate 流量转发面板';
     $('sidebar-panel-name').textContent = panelName;
     document.title = panelName;
     $('topbar-public-ip').textContent = effectivePublicHost();
@@ -604,7 +604,7 @@
         elements.push(`
           <g class="topo-node" data-action="gw-add-node" data-id="${gw.id}">
             <rect class="topo-node-box" x="${nodeX}" y="${ny - 23}" width="${nodeW}" height="46" rx="10" style="stroke-dasharray:4 4;" />
-            <text class="topo-sub" x="${nodeX + nodeW / 2}" y="${ny + 4}" text-anchor="middle">+ 点击为该转发机添加内网节点</text>
+            <text class="topo-sub" x="${nodeX + nodeW / 2}" y="${ny + 4}" text-anchor="middle">+ 点击为该转发机添加目标节点</text>
           </g>
         `);
       } else {
@@ -689,8 +689,8 @@
     const winCount = state.nodes.filter((n) => n.nodeType === 'windows' || Number(n.sshPort) === 3389).length;
     const linuxCount = state.nodes.length - winCount;
     $('kpi-nodes-foot').textContent = state.nodes.length
-      ? `内网 ${state.nodes.length} 台 (${linuxCount} Linux / ${winCount} Win)`
-      : '尚未添加内网节点';
+      ? `目标 ${state.nodes.length} 台 (${linuxCount} Linux / ${winCount} Win)`
+      : '尚未添加目标节点';
 
     const fs = state.forwardSummary;
     $('kpi-rules-active').textContent = fs.activeRules;
@@ -730,7 +730,7 @@
   function renderOverviewNodes() {
     const el = $('overview-nodes-list');
     if (!state.nodes.length) {
-      el.innerHTML = '<div class="empty-state">尚未添加内网 EC2 节点<br/><button class="btn btn-primary btn-sm" style="margin-top:12px" id="ov-empty-add">+ 立即添加</button></div>';
+      el.innerHTML = '<div class="empty-state">尚未添加目标节点<br/><button class="btn btn-primary btn-sm" style="margin-top:12px" id="ov-empty-add">+ 立即添加</button></div>';
       const btn = $('ov-empty-add');
       if (btn) btn.addEventListener('click', () => openNodeModal());
       return;
@@ -855,10 +855,10 @@
                 ${g.region ? `<span class="badge badge-primary">${esc(g.region)}</span>` : ''}
               </div>
               <div class="node-host">
-                公网: ${esc(g.publicHost || '未上报')} · 内网: ${esc(g.localIp || '-')}
+                公网: ${esc(g.publicHost || '未上报')} · 本机: ${esc(g.localIp || '-')}
                 ${g.agentVersion ? ` · v${esc(g.agentVersion)}` : ''}
               </div>
-              <div class="rule-sub">下挂 ${g.nodeCount} 台内网机 · ${g.activeRuleCount}/${g.ruleCount} 条转发运行中 · 活跃连接 ${g.activeConnections} · ↓${formatBytes(g.bytesIn)} ↑${formatBytes(g.bytesOut)}</div>
+              <div class="rule-sub">关联 ${g.nodeCount} 台目标节点 · ${g.activeRuleCount}/${g.ruleCount} 条转发运行中 · 活跃连接 ${g.activeConnections} · ↓${formatBytes(g.bytesIn)} ↑${formatBytes(g.bytesOut)}</div>
             </div>
             <div class="row-actions">
               <button class="icon-btn" title="编辑转发机" data-action="gw-edit" data-id="${g.id}">${ICONS.edit}</button>
@@ -868,7 +868,7 @@
           ${metricsHtml}
           ${portsHtml}
           <div class="node-actions">
-            <button class="btn btn-primary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加内网节点</button>
+            <button class="btn btn-primary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加目标节点</button>
             <button class="btn btn-secondary btn-xs" data-action="gw-view-nodes" data-id="${g.id}">查看节点 (${g.nodeCount})</button>
             <button class="btn btn-secondary btn-xs" data-action="gw-view-rules" data-id="${g.id}">查看规则 (${g.ruleCount})</button>
             ${g.isLocal ? '' : `<button class="btn btn-secondary btn-xs" data-action="gw-reset-token" data-id="${g.id}">${ICONS.key} 配对/重装命令</button>`}
@@ -908,7 +908,7 @@
 
     const grid = $('nodes-grid');
     if (!list.length) {
-      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">没有匹配的内网节点，点击「+ 添加内网节点」开始管理你的 EC2。</div>';
+      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">没有匹配的目标节点，点击「+ 添加目标节点」开始管理你的公网或内网主机。</div>';
       return;
     }
 
@@ -1104,7 +1104,7 @@
           <td class="text-right">
             <div class="row-actions">
               <button class="icon-btn" title="复制连接地址或 SSH 命令" data-action="rule-copy" data-id="${r.id}">${ICONS.copy}</button>
-              <button class="icon-btn" title="从所属转发机探测目标内网端口" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
+              <button class="icon-btn" title="从所属转发机探测目标端口" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
               <button class="icon-btn" title="清零流量统计" data-action="rule-reset" data-id="${r.id}">${ICONS.reset}</button>
               <button class="icon-btn" title="重启此规则" data-action="rule-restart" data-id="${r.id}">${ICONS.restart}</button>
               <button class="icon-btn" title="编辑规则" data-action="rule-edit" data-id="${r.id}">${ICONS.edit}</button>
@@ -1198,7 +1198,7 @@
     $('node-form').reset();
     $('node-test-result').classList.add('hidden');
     $('node-id').value = node ? node.id : '';
-    $('node-modal-title').textContent = node ? '编辑内网节点' : '添加内网节点';
+    $('node-modal-title').textContent = node ? '编辑目标节点' : '添加目标节点';
     const isWin = node ? (node.nodeType === 'windows' || Number(node.sshPort) === 3389) : false;
     renderGatewaySelectOptions();
     const targetGw = node?.gatewayId || prefillGwId || Number($('nodes-filter-gw')?.value) || defaultGatewayId();
@@ -2065,7 +2065,7 @@
         } else if (action === 'gw-delete') {
           const gw = state.gateways.find((g) => g.id === id);
           if (!gw) return;
-          confirmAction('删除转发机', `确定删除转发机「${gw.name}」吗？其下属转发规则会被删除，内网节点会迁移到本机网关保留。`, async () => {
+          confirmAction('删除转发机', `确定删除转发机「${gw.name}」吗？其下属转发规则会被删除，关联节点会迁移到本机网关保留。`, async () => {
             await api(`/api/gateways/${id}`, { method: 'DELETE' });
             toast('转发机已删除', 'success');
             await Promise.all([loadGateways(), loadNodes(), loadRules()]);
@@ -2106,7 +2106,7 @@
         } else if (action === 'node-delete') {
           const node = state.nodes.find((n) => n.id === id);
           if (!node) return;
-          confirmAction('删除内网节点', `确定删除节点「${node.name}」吗？（已创建的转发规则会保留并转为手动目标）`, async () => {
+          confirmAction('删除目标节点', `确定删除节点「${node.name}」吗？（已创建的转发规则会保留并转为手动目标）`, async () => {
             await api(`/api/nodes/${id}`, { method: 'DELETE' });
             toast('节点已删除', 'success');
             await Promise.all([loadNodes(), loadRules(), loadGateways()]);
@@ -2161,7 +2161,7 @@
             targetHost: node?.host || '',
             targetPort: port,
             protocol: proto,
-            name: `${node?.name || 'EC2'} ${svc || port}`,
+            name: `${node?.name || 'Node'} ${svc || port}`,
             preferredBase: port < 10000 ? 10000 + port : null,
           });
         } else if (action === 'rule-copy') {
@@ -2180,8 +2180,8 @@
         } else if (action === 'rule-probe') {
           const res = await api(`/api/rules/${id}/probe`, { method: 'POST' });
           if (res.note) toast(res.note, 'info');
-          else if (res.ok) toast(`目标内网端口连通正常 (${res.latencyMs}ms)`, 'success');
-          else toast(`目标内网端口不可达：${res.error}`, 'error');
+          else if (res.ok) toast(`目标端口连通正常 (${res.latencyMs}ms)`, 'success');
+          else toast(`目标端口不可达：${res.error}`, 'error');
         } else if (action === 'rule-reset') {
           await api(`/api/rules/${id}/reset-traffic`, { method: 'POST' });
           toast('流量统计已清零', 'success');

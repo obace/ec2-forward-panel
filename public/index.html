@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0ea5e9" />
-  <title>EC2 转发面板 · RelayGate</title>
-  <link rel="icon" href="/favicon.ico?v=8" sizes="any" />
-  <link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
-  <link rel="manifest" href="/site.webmanifest?v=8" />
+  <title>RelayGate 流量转发面板</title>
+  <link rel="icon" href="/favicon.ico?v=9" sizes="any" />
+  <link rel="icon" href="/favicon.svg?v=9" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=9" />
+  <link rel="manifest" href="/site.webmanifest?v=9" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
 </head>
 <body>
   <!-- Login View -->
@@ -21,12 +21,12 @@
     <div class="login-card">
       <div class="login-brand">
         <div class="brand-logo-wrap lg">
-          <img src="/logo.svg?v=7" alt="RelayGate EC2 Logo" class="brand-logo-img" />
+          <img src="/logo.svg?v=9" alt="RelayGate Logo" class="brand-logo-img" />
         </div>
         <div>
-          <div class="login-eyebrow">RELAYGATE · VPC GATEWAY</div>
-          <h1>EC2 转发面板</h1>
-          <p>公网入口机 · 内网实例统一调度控制台</p>
+          <div class="login-eyebrow">RELAYGATE · TRAFFIC RELAY</div>
+          <h1>RelayGate 面板</h1>
+          <p>多节点 TCP/UDP 流量转发与统一调度控制台</p>
         </div>
       </div>
 
@@ -57,11 +57,11 @@
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand-logo-wrap sm">
-          <img src="/logo.svg?v=7" alt="RelayGate" class="brand-logo-img" />
+          <img src="/logo.svg?v=9" alt="RelayGate" class="brand-logo-img" />
         </div>
         <div class="sidebar-title-wrap">
-          <div id="sidebar-panel-name" class="sidebar-title">EC2 转发面板</div>
-          <div class="sidebar-subtitle">RelayGate · VPC 网关</div>
+          <div id="sidebar-panel-name" class="sidebar-title">RelayGate 转发面板</div>
+          <div class="sidebar-subtitle">多节点流量中继控制</div>
         </div>
         <button id="sidebar-close" class="icon-btn mobile-only" aria-label="关闭菜单">✕</button>
       </div>
@@ -79,7 +79,7 @@
         </button>
         <button class="nav-item" data-tab="nodes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-          <span>内网节点</span>
+          <span>目标节点</span>
           <span id="nav-nodes-badge" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-tab="rules">
@@ -139,7 +139,7 @@
           <button id="menu-toggle" class="icon-btn mobile-only" aria-label="打开菜单">☰</button>
           <div>
             <h2 id="page-title">概览总览</h2>
-            <p id="page-subtitle" class="topbar-subtitle">公网入口机运行状态与内网转发汇总</p>
+            <p id="page-subtitle" class="topbar-subtitle">总控面板运行状态与全网转发汇总</p>
           </div>
         </div>
         <div class="topbar-right">
@@ -183,7 +183,7 @@
                 </div>
               </div>
               <div class="kpi-value tabular"><span id="kpi-gw-online">0</span> <small id="kpi-gw-total">/ 0</small></div>
-              <div class="kpi-foot" id="kpi-nodes-foot">内网节点 0 台</div>
+              <div class="kpi-foot" id="kpi-nodes-foot">目标节点 0 台</div>
             </div>
 
             <div class="kpi-card tone-blue">
@@ -225,7 +225,7 @@
             <div class="card-header">
               <div>
                 <h3>实时转发拓扑</h3>
-                <p class="card-desc">直观查看公网入口 EC2 到各内网实例的转发链路与状态（点击节点可直达终端）</p>
+                <p class="card-desc">直观查看总控面板、各转发机到目标主机的转发链路与状态（支持内网 / 公网 / 跨区多级转发）</p>
               </div>
               <div class="topo-legend">
                 <span><i class="legend-dot online"></i>在线 / 转发中</span>
@@ -235,12 +235,12 @@
             <div id="topology-container" class="topology-container"></div>
           </div>
 
-          <!-- AWS Security Group Banner -->
+          <!-- Firewall / Security Group Banner -->
           <div class="panel-card sg-card">
             <div class="card-header">
               <div>
-                <h3>AWS 安全组放行提醒</h3>
-                <p class="card-desc">请在公网 EC2 的入站规则（Inbound Rules）中放行以下端口，外部才能访问转发服务</p>
+                <h3>防火墙 / 安全组放行提醒</h3>
+                <p class="card-desc">请在对应转发机的云安全组或系统防火墙中放行以下入站端口，外部才能访问转发服务</p>
               </div>
               <button id="copy-sg-ports" class="btn btn-secondary btn-sm">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -308,7 +308,7 @@
             <div class="panel-card">
               <div class="card-header">
                 <div>
-                  <h3>内网节点速览</h3>
+                  <h3>目标节点速览</h3>
                   <p class="card-desc">快速进入 SSH 终端或扫描开放端口</p>
                 </div>
                 <button id="overview-refresh-nodes" class="btn btn-secondary btn-xs">刷新全部</button>
@@ -350,7 +350,7 @@
             </div>
             <div class="toolbar-right">
               <button id="nodes-check-all" class="btn btn-secondary btn-sm">全部检测</button>
-              <button id="nodes-add-btn" class="btn btn-primary btn-sm">+ 添加内网节点</button>
+              <button id="nodes-add-btn" class="btn btn-primary btn-sm">+ 添加目标节点</button>
             </div>
           </div>
           <div id="nodes-grid" class="nodes-grid"></div>
@@ -397,7 +397,7 @@
                   <tr>
                     <th>规则名称</th>
                     <th>协议</th>
-                    <th>转发链路（公网 → 内网）</th>
+                    <th>转发链路（入口 → 目标）</th>
                     <th>状态 / 连接</th>
                     <th>流量 (入 / 出)</th>
                     <th>开关</th>
@@ -493,7 +493,7 @@
               <form id="settings-form" class="form-stack">
                 <div class="form-group">
                   <label>面板名称</label>
-                  <input id="set-panel-name" type="text" placeholder="EC2 端口转发管理面板" />
+                  <input id="set-panel-name" type="text" placeholder="RelayGate 流量转发面板" />
                 </div>
                 <div class="form-group">
                   <label>公网入口 IP / 域名</label>
@@ -567,7 +567,7 @@
   <div id="node-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="node-modal-title">添加内网节点</h3>
+        <h3 id="node-modal-title">添加目标节点</h3>
         <button class="icon-btn" data-close-modal="node-modal">✕</button>
       </div>
       <form id="node-form">
@@ -587,7 +587,7 @@
           <div class="form-row">
             <div class="form-group">
               <label>节点名称 *</label>
-              <input id="node-name" type="text" placeholder="如：内网-EC2-1" required />
+              <input id="node-name" type="text" placeholder="如：香港落地-1 / 内网-Web-1" required />
             </div>
             <div class="form-group">
               <label>标签（可选）</label>
@@ -596,7 +596,7 @@
           </div>
           <div class="form-row">
             <div class="form-group flex-2">
-              <label>内网 IP / 主机名 *</label>
+              <label>目标 IP / 域名 *</label>
               <input id="node-host" type="text" placeholder="172.31.x.x" required />
             </div>
             <div class="form-group flex-1">
@@ -705,7 +705,7 @@
             <select id="rule-gateway-id" required></select>
           </div>
           <div class="form-group">
-            <label>关联内网节点（可选，选择后自动填入转发机和内网 IP）</label>
+            <label>关联目标节点（可选，选择后自动填入转发机与目标地址）</label>
             <select id="rule-node-id">
               <option value="">-- 手动填写目标 IP --</option>
             </select>
@@ -713,7 +713,7 @@
           <div class="form-row">
             <div class="form-group flex-2">
               <label>规则名称 *</label>
-              <input id="rule-name" type="text" placeholder="如：EC2-1 Web 服务" required />
+              <input id="rule-name" type="text" placeholder="如：Web 转发 / 远程桌面" required />
             </div>
             <div class="form-group flex-1">
               <label>协议</label>
@@ -739,16 +739,16 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>目标内网 IP *</label>
-              <input id="rule-target-host" type="text" placeholder="172.31.x.x" required />
+              <label>目标 IP / 域名 *</label>
+              <input id="rule-target-host" type="text" placeholder="IP 或域名（支持内网与公网）" required />
             </div>
             <div class="form-group">
-              <label>目标内网端口 *</label>
+              <label>目标端口 *</label>
               <input id="rule-target-port" type="number" min="1" max="65535" placeholder="80" required />
             </div>
           </div>
           <div class="forward-preview" id="rule-preview">
-            公网入口:port → 目标内网:port
+            入口地址:port → 目标地址:port
           </div>
           <div class="form-group">
             <label>备注</label>
@@ -773,7 +773,7 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h3 id="scan-modal-title">扫描内网监听端口</h3>
+          <h3 id="scan-modal-title">扫描目标监听端口</h3>
           <p id="scan-modal-subtitle" class="card-desc"></p>
         </div>
         <button class="icon-btn" data-close-modal="scan-modal">✕</button>
@@ -853,7 +853,7 @@
           <div id="cred-sync-wrap" class="hidden" style="margin-top:8px;">
             <label class="checkbox-row">
               <input id="cred-sync-nodes" type="checkbox" checked />
-              <span>同时同步更新所有已关联此模板的内网节点凭据</span>
+              <span>同时同步更新所有已关联此模板的目标节点凭据</span>
             </label>
           </div>
         </div>
@@ -977,7 +977,7 @@
           </div>
           <div class="form-group">
             <label>备注</label>
-            <input id="gw-notes" type="text" placeholder="如：VPC-1 公网入口，下挂 5 台内网机" />
+            <input id="gw-notes" type="text" placeholder="如：东京入口机，负责转发 Web 与游戏流量" />
           </div>
         </div>
         <div class="modal-footer">
@@ -1004,7 +1004,7 @@
           <pre id="agent-cmd-text" class="cmd-box"></pre>
         </div>
         <div class="windows-info-banner" style="margin-top:12px;">
-          Agent 通过加密 WSS 主动反向连接总控，转发机<strong>无需开放任何管理端口</strong>；只需在 AWS 安全组放行你创建的转发业务端口。
+          Agent 通过加密 WSS 主动反向连接总控，转发机<strong>无需开放任何管理端口</strong>；只需在云安全组或防火墙放行你创建的转发业务端口。
         </div>
       </div>
       <div class="modal-footer">
@@ -1037,6 +1037,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>
