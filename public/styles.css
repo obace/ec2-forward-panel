@@ -1209,3 +1209,247 @@ tr.rule-group-row:hover td { background: var(--bg-hover); }
 .speed-muted {
   color: var(--text-muted);
 }
+
+/* ==================== ENTERPRISE EDITION ENHANCEMENTS ==================== */
+
+/* Subtle machined surface sheen in dark mode */
+[data-theme="dark"] .panel-card,
+[data-theme="dark"] .metric-strip,
+[data-theme="dark"] .entity-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+/* Enterprise Split Login Layout */
+.login-shell {
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  animation: modalIn 0.28s ease;
+}
+.login-showcase {
+  padding: 40px 38px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+.login-showcase::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--topo-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse 90% 90% at 15% 15%, #000 10%, transparent 75%);
+  pointer-events: none;
+}
+.login-showcase-top, .login-showcase-foot { position: relative; z-index: 1; }
+.login-showcase-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 30px;
+}
+.login-showcase-brand strong { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; display: block; line-height: 1.2; }
+.login-showcase-brand span { font-size: 10px; letter-spacing: 0.14em; color: var(--text-muted); font-weight: 600; text-transform: uppercase; }
+.login-showcase h2 {
+  margin: 0 0 10px;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+  color: var(--text);
+}
+.login-showcase-desc {
+  margin: 0 0 28px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.feature-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.feature-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.fb-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.fb-icon svg { width: 14px; height: 14px; }
+.feature-bullet strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.feature-bullet span { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 1px; }
+
+.login-showcase-foot {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: ui-monospace, monospace;
+}
+.meta-sep { opacity: 0.45; }
+
+.login-form-pane {
+  padding: 40px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.login-form-pane .login-card-title { margin: 0 0 4px; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
+.login-form-pane .login-card-sub { margin: 0 0 24px; font-size: 12.5px; color: var(--text-muted); }
+
+/* Version Pill in Sidebar */
+.ver-chip {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* Topbar Quick Command Trigger (Ctrl/Cmd+K) */
+.cmd-trigger {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s;
+}
+.cmd-trigger:hover { border-color: var(--border-strong); color: var(--text); }
+.cmd-trigger kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+/* Operational Health Bar on Overview */
+.health-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  margin-bottom: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.health-banner-left { display: flex; align-items: center; gap: 9px; color: var(--text-secondary); }
+.health-banner-left strong { color: var(--text); font-weight: 600; }
+.health-banner-right { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-muted); }
+
+/* Command Palette Modal */
+.cmdk-modal { max-width: 560px; overflow: hidden; padding: 0; }
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.cmdk-input-row svg { width: 16px; height: 16px; color: var(--text-muted); flex-shrink: 0; }
+.cmdk-input-row input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  padding: 4px 0;
+}
+.cmdk-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+}
+.cmdk-group-title {
+  padding: 8px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+.cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.cmdk-item:hover, .cmdk-item.active {
+  background: var(--bg-active);
+}
+.cmdk-item-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-family: ui-monospace, monospace;
+}
+.cmdk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 780px) {
+  .login-shell { grid-template-columns: 1fr; max-width: 400px; }
+  .login-showcase { display: none; }
+  .login-form-pane { padding: 32px 26px; }
+  .cmd-trigger { display: none; }
+  .health-banner-right { display: none; }
+}

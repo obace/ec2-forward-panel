@@ -715,6 +715,21 @@
     $('kpi-gw-total').textContent = `/ ${gwTotal}`;
     $('kpi-nodes-foot').textContent = `目标主机 ${state.nodes.length} 台`;
 
+    const hDot = $('health-dot');
+    const hText = $('health-text');
+    if (hDot && hText) {
+      if (gwTotal === 0) {
+        hDot.className = 'status-dot warn';
+        hText.innerHTML = '<strong>控制平面已就绪</strong> · 尚未接入中继节点';
+      } else if (gwOnline === gwTotal) {
+        hDot.className = 'status-dot online';
+        hText.innerHTML = `<strong>所有系统运行正常</strong> · ${gwOnline} 个中继节点在线，${state.forwardSummary.activeRules} 条转发规则活跃`;
+      } else {
+        hDot.className = 'status-dot offline';
+        hText.innerHTML = `<strong>部分节点离线</strong> · ${gwOnline}/${gwTotal} 个中继在线，请检查离线机器状态`;
+      }
+    }
+
     const fs = state.forwardSummary;
     $('kpi-rules-active').textContent = fs.activeRules;
     $('kpi-rules-total').textContent = `/ ${fs.totalRules}`;
@@ -1583,14 +1598,108 @@
     if (hideModal) { $('ssh-modal-box').classList.remove('fullscreen'); closeModal('ssh-modal'); }
   }
 
+  // Quick Command Palette (Ctrl/Cmd + K)
+  function buildCmdkItems(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const items = [];
+    const navItems = [
+      ['overview', '跳转至：总览', 'Overview'],
+      ['gateways', '跳转至：中继节点', 'Relays'],
+      ['nodes', '跳转至：目标主机', 'Hosts'],
+      ['rules', '跳转至：转发规则', 'Rules'],
+      ['credentials', '跳转至：凭据管理', 'Credentials'],
+      ['scripts', '跳转至：命令模板', 'Templates'],
+      ['logs', '跳转至：审计日志', 'Audit Logs'],
+      ['settings', '跳转至：系统设置', 'Settings'],
+    ];
+    for (const [tab, label, sub] of navItems) {
+      items.push({ group: '导航', label, sub, run: () => switchTab(tab) });
+    }
+    items.push({ group: '快捷操作', label: '接入中继节点', sub: 'New Relay', run: () => openGwModal() });
+    items.push({ group: '快捷操作', label: '添加目标主机', sub: 'New Host', run: () => openNodeModal() });
+    items.push({ group: '快捷操作', label: '批量添加主机', sub: 'Batch Import', run: () => $('nodes-batch-add-btn').click() });
+    items.push({ group: '快捷操作', label: '新建转发规则', sub: 'New Rule', run: () => openRuleModal() });
+    items.push({ group: '快捷操作', label: '切换明暗主题', sub: 'Toggle Theme', run: () => toggleTheme() });
+    for (const n of state.nodes) {
+      const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+      items.push({
+        group: '目标主机',
+        label: isWin ? `RDP：${n.name}` : `SSH 终端：${n.name}`,
+        sub: `${n.host}:${n.sshPort}`,
+        run: () => {
+          if (isWin) {
+            const btn = document.querySelector(`[data-action="node-quick-rdp"][data-id="${n.id}"]`);
+            if (btn) btn.click();
+            else switchTab('nodes');
+          } else {
+            openWebSSH(n.id);
+          }
+        },
+      });
+    }
+    return q ? items.filter((it) => `${it.label} ${it.sub} ${it.group}`.toLowerCase().includes(q)) : items;
+  }
+
+  let cmdkCurrentItems = [];
+  function renderCmdkList(query = '') {
+    cmdkCurrentItems = buildCmdkItems(query);
+    const box = $('cmdk-list');
+    if (!cmdkCurrentItems.length) {
+      box.innerHTML = '<div class="empty-state" style="padding:24px;">无匹配项</div>';
+      return;
+    }
+    const groups = new Map();
+    cmdkCurrentItems.forEach((it, idx) => {
+      if (!groups.has(it.group)) groups.set(it.group, []);
+      groups.get(it.group).push({ ...it, idx });
+    });
+    const html = [];
+    for (const [gName, list] of groups.entries()) {
+      html.push(`<div class="cmdk-group-title">${esc(gName)}</div>`);
+      for (const it of list) {
+        html.push(`<button type="button" class="cmdk-item" data-cmdk-idx="${it.idx}"><span>${esc(it.label)}</span><span class="cmdk-item-sub">${esc(it.sub)}</span></button>`);
+      }
+    }
+    box.innerHTML = html.join('');
+  }
+
+  function openCmdk() {
+    if (!state.user) return;
+    $('cmdk-input').value = '';
+    renderCmdkList('');
+    openModal('cmdk-modal');
+    setTimeout(() => $('cmdk-input').focus(), 20);
+  }
+
   function bindEvents() {
     window.addEventListener('resize', () => {
       if (state.fitAddon && !$('ssh-modal').classList.contains('hidden')) try { state.fitAddon.fit(); } catch (_) {}
     });
     $('rules-tbody').addEventListener('pointerdown', () => { state.pointerDownInRules = true; });
     window.addEventListener('pointerup', () => { state.pointerDownInRules = false; });
+    $('cmdk-trigger').addEventListener('click', openCmdk);
+    $('cmdk-input').addEventListener('input', (e) => renderCmdkList(e.target.value));
+    $('cmdk-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && cmdkCurrentItems.length > 0) {
+        e.preventDefault();
+        closeModal('cmdk-modal');
+        cmdkCurrentItems[0].run();
+      }
+    });
+    $('cmdk-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cmdk-idx]');
+      if (!btn) return;
+      const item = cmdkCurrentItems[Number(btn.dataset.cmdkIdx)];
+      closeModal('cmdk-modal');
+      if (item) item.run();
+    });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') ['node-modal', 'batch-node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmdk();
+        return;
+      }
+      if (e.key === 'Escape') ['cmdk-modal', 'node-modal', 'batch-node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
     });
 
     $('login-form').addEventListener('submit', async (e) => {
