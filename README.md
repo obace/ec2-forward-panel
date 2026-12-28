@@ -15,9 +15,23 @@
 - **FinalShell 风格 Web SSH 快捷脚本**：内置本地托管 `xterm.js` 终端 + 右侧可折叠「快捷命令」面板，预置 10 个常用运维脚本（系统信息、监听端口、Top 进程、BBR、Docker 等），支持自定义多行脚本、搜索、自动回车/仅填入切换与高危命令二次确认。
 - **安全与体验**：深色 / 浅色双主题、全表单密码显隐小眼睛切换、`scrypt` 加盐管理员密码、登录限速、活跃会话管理、审计日志、无敏感凭据配置导出。
 
-## 🚀 一键部署（公网 EC2）
+## 🚀 一键部署（公网 EC2 · 零交互全自动）
 
-支持 **Debian / Ubuntu / Amazon Linux / CentOS**（自动安装 Node.js 22 并配置 `systemd` 开机自启）：
+在一台全新的 **Debian / Ubuntu / Amazon Linux 2 & 2023 / CentOS / RHEL / Rocky / AlmaLinux** 机器上直接执行（自动安装 Node.js 22、拉取代码、生成随机账号密码、配置 `systemd` 开机自启并在末尾打印访问信息）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo bash
+```
+
+自定义监听端口：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo env PORT=9000 bash
+```
+
+> 重复执行同一命令会自动**无损升级代码**，保留原有的数据库、节点、转发规则和账号密码。
+
+或手动克隆安装：
 
 ```bash
 git clone https://github.com/obace/ec2-forward-panel.git
@@ -25,16 +39,10 @@ cd ec2-forward-panel
 sudo bash install.sh
 ```
 
-自定义面板监听端口：
-
-```bash
-sudo PORT=9000 bash install.sh
-```
-
 部署完成后：
-1. 查看初始随机生成的管理员账号密码：脚本输出或 `cat data/init-credentials.txt`。
+1. 复制终端输出的 **访问地址 (`http://<公网IP>:<端口>`)、随机账号、随机密码**（或手动克隆安装时查看 `data/init-credentials.txt`）。
 2. 在 **AWS EC2 安全组** 入站规则中放行面板端口（默认 `TCP 8899`）及后续创建的公网转发端口（建议一次放行一段端口，如 `10000-10100`）。
-3. 浏览器访问 `http://<公网IP>:8899` 登录，并第一时间在「系统设置」修改管理员密码。
+3. 浏览器登录控制台，建议第一时间在「系统设置」中修改账号密码。
 
 ## 🛠️ 本地开发与测试
 
