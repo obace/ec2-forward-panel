@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { getDb } = require('./db');
+const { getDb, logAudit } = require('./db');
 const { decryptSecret, hashToken } = require('./crypto');
 const { TRAFFIC_FLUSH_INTERVAL_MS } = require('../config');
 const localForwarder = require('./forwarder');
@@ -170,6 +170,17 @@ class AgentHub {
       return;
     }
 
+    if (msg.type === 'rule.quota_exceeded' && msg.ruleId) {
+      this._markRuleQuotaExceeded(
+        gwId,
+        Number(msg.ruleId),
+        Number(msg.bytesIn || 0),
+        Number(msg.bytesOut || 0),
+        Number(msg.totalConnections || 0)
+      );
+      return;
+    }
+
     if (msg.type === 'rpc.res' && msg.reqId) {
       const pending = this.pendingRpcs.get(msg.reqId);
       if (!pending) return;
@@ -202,9 +213,49 @@ class AgentHub {
     }
   }
 
+  _markRuleQuotaExceeded(gwId, ruleId, bytesIn, bytesOut, totalConnections = 0) {
+    const db = getDb();
+    const row = db.prepare('SELECT id, name, listen_port, enabled, quota_exceeded, traffic_limit_bytes FROM rules WHERE id = ? AND gateway_id = ?').get(ruleId, gwId);
+    if (!row) return;
+    const wasActive = Boolean(row.enabled) || !row.quota_exceeded;
+    db.prepare(
+      'UPDATE rules SET enabled = 0, quota_exceeded = 1, bytes_in = ?, bytes_out = ?, total_connections = ?, updated_at = ? WHERE id = ?'
+    ).run(bytesIn, bytesOut, totalConnections, Date.now(), ruleId);
+    const entry = this.agents.get(gwId);
+    if (entry) {
+      const prev = entry.ruleStats.get(ruleId) || {};
+      entry.ruleStats.set(ruleId, {
+        ...prev,
+        status: 'quota_exceeded',
+        active_connections: 0,
+        bytes_in: bytesIn,
+        bytes_out: bytesOut,
+        speed_in: 0,
+        speed_out: 0,
+        quota_exceeded: true,
+        total_connections: totalConnections,
+        last_error: '已达流量配额上限，已自动暂停',
+      });
+    }
+    if (wasActive) {
+      logAudit('rule.quota_exceeded', {
+        target: `${row.name} (:${row.listen_port})`,
+        detail: `已用 ${bytesIn + bytesOut} / 上限 ${row.traffic_limit_bytes} bytes，已自动暂停转发`,
+        username: 'system',
+      });
+      this.syncGatewayRules(gwId);
+    }
+  }
+
   _updateRuleStatsMap(entry, rulesStats) {
     if (!Array.isArray(rulesStats)) return;
     const now = Date.now();
+    const gwId = entry.gatewayId;
+    const ruleRows = getDb()
+      .prepare('SELECT id, enabled, traffic_limit_bytes, quota_exceeded FROM rules WHERE gateway_id = ?')
+      .all(gwId);
+    const ruleMeta = new Map(ruleRows.map((r) => [Number(r.id), r]));
+
     for (const s of rulesStats) {
       const ruleId = Number(s.id);
       const prev = entry.ruleStats.get(ruleId);
@@ -219,16 +270,26 @@ class AgentHub {
           speedOut = Math.round((bytesOut - prev.bytes_out) / dt);
         }
       }
+      const meta = ruleMeta.get(ruleId);
+      const limit = Number(meta?.traffic_limit_bytes || 0);
+      const totalConns = Number(s.totalConnections || 0);
+      // Authoritative fallback enforcement (also handles older v2.0.0 Relay Agents!)
+      if (meta && meta.enabled && limit > 0 && (bytesIn + bytesOut >= limit || s.quotaExceeded)) {
+        this._markRuleQuotaExceeded(gwId, ruleId, bytesIn, bytesOut, totalConns);
+        continue;
+      }
+      const quotaExceeded = Boolean(meta?.quota_exceeded || s.quotaExceeded);
       entry.ruleStats.set(ruleId, {
-        status: s.status || 'stopped',
+        status: quotaExceeded ? 'quota_exceeded' : (s.status || 'stopped'),
         active_connections: Number(s.activeConnections || 0),
         bytes_in: bytesIn,
         bytes_out: bytesOut,
         speed_in: speedIn,
         speed_out: speedOut,
         sampled_at: now,
-        total_connections: Number(s.totalConnections || 0),
-        last_error: String(s.lastError || ''),
+        quota_exceeded: quotaExceeded,
+        total_connections: totalConns,
+        last_error: quotaExceeded ? '已达流量配额上限，已自动暂停' : String(s.lastError || ''),
         started_at: Number(s.startedAt || 0),
         protocols_active: Array.isArray(s.protocolsActive) ? s.protocolsActive : [],
       });
@@ -248,7 +309,7 @@ class AgentHub {
     const entry = this.agents.get(gwId);
     if (!entry || entry.ws.readyState !== 1) return false;
     const rules = getDb()
-      .prepare('SELECT id, name, protocol, listen_host, listen_port, target_host, target_port, enabled, bytes_in, bytes_out, total_connections FROM rules WHERE gateway_id = ? ORDER BY id ASC')
+      .prepare('SELECT id, name, protocol, listen_host, listen_port, target_host, target_port, enabled, bytes_in, bytes_out, traffic_limit_bytes, quota_exceeded, total_connections FROM rules WHERE gateway_id = ? ORDER BY id ASC')
       .all(gwId);
     entry.ws.send(JSON.stringify({ type: 'rules.sync', rules }));
     return true;
@@ -261,14 +322,19 @@ class AgentHub {
       if (s) {
         s.bytes_in = 0;
         s.bytes_out = 0;
+        s.quota_exceeded = false;
         s.total_connections = 0;
+        if (s.status === 'quota_exceeded') {
+          s.status = 'stopped';
+          s.last_error = '';
+        }
       }
       if (entry.ws.readyState === 1) {
         entry.ws.send(JSON.stringify({ type: 'rules.reset_traffic', ruleId: Number(ruleId) }));
       }
     }
     getDb()
-      .prepare('UPDATE rules SET bytes_in = 0, bytes_out = 0, total_connections = 0, updated_at = ? WHERE id = ?')
+      .prepare('UPDATE rules SET bytes_in = 0, bytes_out = 0, quota_exceeded = 0, total_connections = 0, updated_at = ? WHERE id = ?')
       .run(Date.now(), Number(ruleId));
   }
 
@@ -277,6 +343,23 @@ class AgentHub {
     const gw = getDb().prepare('SELECT is_local FROM gateways WHERE id = ?').get(gwId);
     if (!gw || gw.is_local) {
       return localForwarder.getStatsForRule(rule);
+    }
+    if (rule.quota_exceeded && !rule.enabled) {
+      const entry = this.agents.get(gwId);
+      const live = entry?.ruleStats?.get(Number(rule.id));
+      return {
+        status: 'quota_exceeded',
+        active_connections: 0,
+        bytes_in: Number(live?.bytes_in ?? rule.bytes_in ?? 0),
+        bytes_out: Number(live?.bytes_out ?? rule.bytes_out ?? 0),
+        speed_in: 0,
+        speed_out: 0,
+        quota_exceeded: true,
+        total_connections: Number(live?.total_connections ?? rule.total_connections ?? 0),
+        last_error: '已达流量配额上限，已自动暂停',
+        started_at: 0,
+        protocols_active: [],
+      };
     }
     const entry = this.agents.get(gwId);
     if (!entry || entry.ws.readyState !== 1) {
@@ -413,9 +496,10 @@ class AgentHub {
   }
 
   getTotalStats() {
-    const rules = getDb().prepare('SELECT id, gateway_id, enabled, bytes_in, bytes_out, total_connections FROM rules').all();
+    const rules = getDb().prepare('SELECT id, gateway_id, enabled, bytes_in, bytes_out, traffic_limit_bytes, quota_exceeded, total_connections FROM rules').all();
     let activeRules = 0;
     let errorRules = 0;
+    let quotaExceededRules = 0;
     let activeConnections = 0;
     let totalBytesIn = 0;
     let totalBytesOut = 0;
@@ -426,6 +510,7 @@ class AgentHub {
       const s = this.getRuleStats(r);
       if (s.status === 'running') activeRules += 1;
       if (s.status === 'error' || s.status === 'offline') errorRules += 1;
+      if (s.status === 'quota_exceeded') quotaExceededRules += 1;
       activeConnections += s.active_connections;
       totalBytesIn += s.bytes_in;
       totalBytesOut += s.bytes_out;
@@ -437,6 +522,7 @@ class AgentHub {
       totalRules: rules.length,
       activeRules,
       errorRules,
+      quotaExceededRules,
       activeConnections,
       totalBytesIn,
       totalBytesOut,

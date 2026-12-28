@@ -267,6 +267,108 @@ async function run() {
   udpEcho.close();
   console.log('   OK: remote Agent UDP forwarding');
 
+  // 8b. Traffic quota limit auto-pause, block re-enable, add-quota & reset-traffic auto-resume
+  const quotaBackendPort = await getFreeTcpPort();
+  const quotaListenPort = await getFreeTcpPort();
+  const quotaEcho = net.createServer((sock) => sock.on('data', (d) => sock.write(d)));
+  await new Promise((res) => quotaEcho.listen(quotaBackendPort, '127.0.0.1', res));
+
+  const quotaRuleRes = await api('/api/rules', {
+    method: 'POST',
+    body: {
+      gatewayId: gwId,
+      nodeId,
+      name: '配额测试规则',
+      protocol: 'tcp',
+      listenHost: '127.0.0.1',
+      listenPort: quotaListenPort,
+      targetHost: '127.0.0.1',
+      targetPort: quotaBackendPort,
+      trafficLimitBytes: 100,
+      enabled: true,
+    },
+  });
+  assert.equal(quotaRuleRes.status, 201);
+  const quotaRuleId = quotaRuleRes.json.rule.id;
+  assert.equal(quotaRuleRes.json.rule.trafficLimitBytes, 100);
+  await new Promise((r) => setTimeout(r, 350));
+
+  // Send 60 bytes (echoes 60 bytes -> 120 >= 100 limit)
+  await new Promise((resolve) => {
+    const c = net.connect({ host: '127.0.0.1', port: quotaListenPort });
+    c.on('connect', () => c.write('X'.repeat(60)));
+    c.on('data', () => {});
+    c.on('close', () => resolve());
+    c.on('error', () => resolve());
+  });
+  await new Promise((r) => setTimeout(r, 500));
+
+  const pausedRule = (await api('/api/rules')).json.rules.find((r) => r.id === quotaRuleId);
+  assert.equal(pausedRule.enabled, false, 'Rule must auto-pause after hitting traffic quota');
+  assert.equal(pausedRule.quotaExceeded, true);
+  assert.equal(pausedRule.status, 'quota_exceeded');
+
+  // Verify port actually stopped accepting connections
+  const quotaStillOpen = await new Promise((resolve) => {
+    const c = net.connect({ host: '127.0.0.1', port: quotaListenPort });
+    c.on('connect', () => { c.destroy(); resolve(true); });
+    c.on('error', () => resolve(false));
+  });
+  assert.equal(quotaStillOpen, false, 'Paused quota rule must stop listening');
+
+  // Trying to manually toggle back on without adding quota or resetting must be blocked
+  const blockedToggle = await api(`/api/rules/${quotaRuleId}/toggle`, { method: 'POST', body: { enabled: true } });
+  assert.equal(blockedToggle.status, 400);
+
+  // Add quota (+200 bytes -> 300 total) -> must auto-resume!
+  const addQuotaRes = await api(`/api/rules/${quotaRuleId}/add-quota`, { method: 'POST', body: { addBytes: 200 } });
+  assert.equal(addQuotaRes.status, 200);
+  assert.equal(addQuotaRes.json.resumed, true);
+  assert.equal(addQuotaRes.json.rule.trafficLimitBytes, 300);
+  await new Promise((r) => setTimeout(r, 350));
+
+  // Verify forwarding works again under new quota (send 40 bytes -> +80 bytes = ~200 < 300)
+  const afterTopUp = await new Promise((resolve, reject) => {
+    const c = net.connect({ host: '127.0.0.1', port: quotaListenPort });
+    c.on('connect', () => c.write('Y'.repeat(40)));
+    c.on('data', (d) => { c.end(); resolve(d.toString()); });
+    c.on('error', reject);
+  });
+  assert.equal(afterTopUp, 'Y'.repeat(40));
+
+  // Exceed again (send 80 bytes -> +160 bytes > 300)
+  await new Promise((resolve) => {
+    const c = net.connect({ host: '127.0.0.1', port: quotaListenPort });
+    c.on('connect', () => c.write('Z'.repeat(80)));
+    c.on('data', () => {});
+    c.on('close', () => resolve());
+    c.on('error', () => resolve());
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await api('/api/rules')).json.rules.find((r) => r.id === quotaRuleId).status, 'quota_exceeded');
+
+  // Batch start must skip quota-exceeded rules
+  const batchSkip = await api('/api/rules/batch', { method: 'POST', body: { action: 'start', ids: [quotaRuleId] } });
+  assert.equal(batchSkip.json.skippedQuota, 1);
+
+  // Reset traffic -> zeroes counter & auto-resumes forwarding
+  const resetQuota = await api(`/api/rules/${quotaRuleId}/reset-traffic`, { method: 'POST' });
+  assert.equal(resetQuota.status, 200);
+  assert.equal(resetQuota.json.resumed, true);
+  assert.equal(resetQuota.json.rule.bytesIn, 0);
+  assert.equal(resetQuota.json.rule.bytesOut, 0);
+  assert.equal(resetQuota.json.rule.quotaExceeded, false);
+  await new Promise((r) => setTimeout(r, 350));
+  const afterReset = await new Promise((resolve, reject) => {
+    const c = net.connect({ host: '127.0.0.1', port: quotaListenPort });
+    c.on('connect', () => c.write('OK'));
+    c.on('data', (d) => { c.end(); resolve(d.toString()); });
+    c.on('error', reject);
+  });
+  assert.equal(afterReset, 'OK');
+  quotaEcho.close();
+  console.log('   OK: rule traffic quota auto-pause, toggle guard, add-quota & reset-traffic resume');
+
   // 9. Windows RDP node + quick-rdp + per-gateway port isolation
   const gw2 = await api('/api/gateways', { method: 'POST', body: { name: '转发机-2', region: 'ap-southeast-1' } });
   assert.equal(gw2.status, 201);

@@ -24,11 +24,42 @@ function isLocalGateway(gwId) {
   return !gw || Boolean(gw.is_local);
 }
 
+const BYTES_PER_GB = 1024 * 1024 * 1024;
+
+function formatBytesBrief(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+  let v = n;
+  let i = -1;
+  do { v /= 1024; i += 1; } while (v >= 1024 && i < units.length - 1);
+  return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${units[i]}`;
+}
+
+function parseTrafficLimitBytes(body) {
+  if (body?.trafficLimitBytes !== undefined && body.trafficLimitBytes !== null && body.trafficLimitBytes !== '') {
+    const val = Math.round(Number(body.trafficLimitBytes));
+    if (!Number.isFinite(val) || val < 0) return { error: '流量配额必须为非负整数（字节）' };
+    return { value: val };
+  }
+  if (body?.trafficLimitGb !== undefined && body.trafficLimitGb !== null && body.trafficLimitGb !== '') {
+    const gb = Number(body.trafficLimitGb);
+    if (!Number.isFinite(gb) || gb < 0) return { error: '流量配额必须为大于等于 0 的数字（0 表示不限）' };
+    return { value: Math.round(gb * BYTES_PER_GB) };
+  }
+  return { value: undefined };
+}
+
 function serializeRule(row, nodeMap = new Map(), gwMap = new Map()) {
   const stats = agentHub.getRuleStats(row);
   const node = row.node_id ? nodeMap.get(row.node_id) : null;
   const gwId = row.gateway_id ? Number(row.gateway_id) : 1;
   const gw = gwMap.get(gwId);
+  const bytesIn = Number(stats.bytes_in || 0);
+  const bytesOut = Number(stats.bytes_out || 0);
+  const trafficUsedBytes = bytesIn + bytesOut;
+  const trafficLimitBytes = Number(row.traffic_limit_bytes || 0);
+  const quotaExceeded = Boolean(row.quota_exceeded || stats.quota_exceeded);
   return {
     id: row.id,
     name: row.name,
@@ -46,14 +77,17 @@ function serializeRule(row, nodeMap = new Map(), gwMap = new Map()) {
     targetPort: row.target_port,
     enabled: Boolean(row.enabled),
     notes: row.notes || '',
-    status: stats.status,
+    status: quotaExceeded && !row.enabled ? 'quota_exceeded' : stats.status,
     activeConnections: stats.active_connections,
-    bytesIn: stats.bytes_in,
-    bytesOut: stats.bytes_out,
+    bytesIn,
+    bytesOut,
+    trafficUsedBytes,
+    trafficLimitBytes,
+    quotaExceeded,
     speedIn: Number(stats.speed_in || 0),
     speedOut: Number(stats.speed_out || 0),
     totalConnections: stats.total_connections,
-    lastError: stats.last_error,
+    lastError: quotaExceeded && !row.enabled ? '已达流量配额上限，已自动暂停' : stats.last_error,
     startedAt: stats.started_at,
     protocolsActive: stats.protocols_active,
     createdAt: row.created_at,
@@ -98,8 +132,12 @@ function validateRuleInput(body) {
     return { error: '目标端口必须是 1-65535 之间的整数' };
   }
 
+  const limitParsed = parseTrafficLimitBytes(body);
+  if (limitParsed.error) return { error: limitParsed.error };
+  const trafficLimitBytes = limitParsed.value !== undefined ? limitParsed.value : 0;
+
   return {
-    data: { name, nodeId, gatewayId, protocol, listenHost, listenPort, targetHost, targetPort, enabled, notes },
+    data: { name, nodeId, gatewayId, protocol, listenHost, listenPort, targetHost, targetPort, enabled, notes, trafficLimitBytes },
   };
 }
 
@@ -274,8 +312,8 @@ router.post('/', async (req, res) => {
   const db = getDb();
   const result = db
     .prepare(
-      `INSERT INTO rules (name, node_id, gateway_id, protocol, listen_host, listen_port, target_host, target_port, enabled, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO rules (name, node_id, gateway_id, protocol, listen_host, listen_port, target_host, target_port, enabled, traffic_limit_bytes, quota_exceeded, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
     )
     .run(
       d.name,
@@ -287,6 +325,7 @@ router.post('/', async (req, res) => {
       d.targetHost,
       d.targetPort,
       d.enabled ? 1 : 0,
+      d.trafficLimitBytes,
       d.notes,
       now,
       now
@@ -326,17 +365,39 @@ router.put('/:id', async (req, res) => {
     targetPort: existing.target_port,
     notes: existing.notes,
     enabled: Boolean(existing.enabled),
+    trafficLimitBytes: existing.traffic_limit_bytes || 0,
     ...req.body,
   });
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const d = parsed.data;
 
+  // Guard: cannot keep/enable a rule whose traffic already reached the new limit
+  const liveStats = agentHub.getRuleStats(existing);
+  const usedBytes = Number(liveStats.bytes_in || 0) + Number(liveStats.bytes_out || 0);
+  const stillOverQuota = d.trafficLimitBytes > 0 && usedBytes >= d.trafficLimitBytes;
+  if (d.enabled && stillOverQuota && !existing.enabled) {
+    return res.status(400).json({
+      error: `当前已用流量 ${formatBytesBrief(usedBytes)} 已达到上限 ${formatBytesBrief(d.trafficLimitBytes)}，请先增加配额或重置流量后再启用`,
+    });
+  }
+  const nextEnabled = stillOverQuota ? 0 : (d.enabled ? 1 : 0);
+  const nextQuotaExceeded = stillOverQuota ? 1 : 0;
+
   const conflict = checkRuleConflict(d.gatewayId, d.protocol, d.listenPort, d.listenHost, id);
   if (conflict) return res.status(409).json({ error: conflict });
 
   const oldGwId = Number(existing.gateway_id);
+  const onlyLimitChanged =
+    oldGwId === d.gatewayId &&
+    existing.protocol === d.protocol &&
+    existing.listen_host === d.listenHost &&
+    Number(existing.listen_port) === Number(d.listenPort) &&
+    existing.target_host === d.targetHost &&
+    Number(existing.target_port) === Number(d.targetPort) &&
+    Boolean(existing.enabled) === Boolean(nextEnabled);
+
   db.prepare(
-    `UPDATE rules SET name=?, node_id=?, gateway_id=?, protocol=?, listen_host=?, listen_port=?, target_host=?, target_port=?, enabled=?, notes=?, updated_at=? WHERE id=?`
+    `UPDATE rules SET name=?, node_id=?, gateway_id=?, protocol=?, listen_host=?, listen_port=?, target_host=?, target_port=?, enabled=?, traffic_limit_bytes=?, quota_exceeded=?, notes=?, updated_at=? WHERE id=?`
   ).run(
     d.name,
     d.nodeId,
@@ -346,7 +407,9 @@ router.put('/:id', async (req, res) => {
     d.listenPort,
     d.targetHost,
     d.targetPort,
-    d.enabled ? 1 : 0,
+    nextEnabled,
+    d.trafficLimitBytes,
+    nextQuotaExceeded,
     d.notes,
     Date.now(),
     id
@@ -359,18 +422,27 @@ router.put('/:id', async (req, res) => {
   }
 
   const updated = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
-  const startRes = await applyRuleChange(updated, d.enabled);
+  let startRes = { ok: true, error: '' };
+  if (onlyLimitChanged && isLocalGateway(updated.gateway_id)) {
+    localForwarder.updateRuleLimit(id, d.trafficLimitBytes);
+  } else {
+    startRes = await applyRuleChange(updated, Boolean(nextEnabled));
+  }
 
   logAudit('rule.update', {
     target: `${d.name} (${d.protocol.toUpperCase()} :${d.listenPort} -> ${d.targetHost}:${d.targetPort})`,
-    detail: d.enabled ? (startRes.error || '已更新并运行') : '已更新(停用)',
+    detail: stillOverQuota
+      ? `已达流量上限 (${formatBytesBrief(usedBytes)} / ${formatBytesBrief(d.trafficLimitBytes)})，保持暂停`
+      : (nextEnabled ? (startRes.error || '已更新并运行') : '已更新(停用)'),
     ip: getClientIp(req),
     username: req.user.username,
   });
 
   res.json({
     ok: startRes.ok,
-    warning: startRes.error || undefined,
+    warning: stillOverQuota
+      ? `新配额仍低于当前已用流量 (${formatBytesBrief(usedBytes)})，规则已自动暂停`
+      : (startRes.error || undefined),
     rule: serializeRule(updated, getNodeMap(), getGatewayMap()),
   });
 });
@@ -382,7 +454,18 @@ router.post('/:id/toggle', async (req, res) => {
   if (!existing) return res.status(404).json({ error: '规则不存在' });
 
   const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : !existing.enabled;
-  db.prepare('UPDATE rules SET enabled = ?, updated_at = ? WHERE id = ?').run(nextEnabled ? 1 : 0, Date.now(), id);
+  if (nextEnabled) {
+    const liveStats = agentHub.getRuleStats(existing);
+    const usedBytes = Number(liveStats.bytes_in || 0) + Number(liveStats.bytes_out || 0);
+    const limitBytes = Number(existing.traffic_limit_bytes || 0);
+    if (limitBytes > 0 && usedBytes >= limitBytes) {
+      return res.status(400).json({
+        error: `该规则流量已达上限 (${formatBytesBrief(usedBytes)} / ${formatBytesBrief(limitBytes)})，请先增加配额或重置流量后再启用`,
+      });
+    }
+  }
+  db.prepare('UPDATE rules SET enabled = ?, quota_exceeded = CASE WHEN ? = 1 THEN 0 ELSE quota_exceeded END, updated_at = ? WHERE id = ?')
+    .run(nextEnabled ? 1 : 0, nextEnabled ? 1 : 0, Date.now(), id);
   const updated = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
   const startRes = await applyRuleChange(updated, nextEnabled);
 
@@ -406,7 +489,16 @@ router.post('/:id/restart', async (req, res) => {
   const existing = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: '规则不存在' });
 
-  db.prepare('UPDATE rules SET enabled = 1, updated_at = ? WHERE id = ?').run(Date.now(), id);
+  const liveStats = agentHub.getRuleStats(existing);
+  const usedBytes = Number(liveStats.bytes_in || 0) + Number(liveStats.bytes_out || 0);
+  const limitBytes = Number(existing.traffic_limit_bytes || 0);
+  if (limitBytes > 0 && usedBytes >= limitBytes) {
+    return res.status(400).json({
+      error: `该规则流量已达上限 (${formatBytesBrief(usedBytes)} / ${formatBytesBrief(limitBytes)})，请先增加配额或重置流量后再启用`,
+    });
+  }
+
+  db.prepare('UPDATE rules SET enabled = 1, quota_exceeded = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
   const updated = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
   const startRes = await applyRuleChange(updated, true);
 
@@ -424,11 +516,75 @@ router.post('/:id/restart', async (req, res) => {
   });
 });
 
-router.post('/:id/reset-traffic', (req, res) => {
+router.post('/:id/add-quota', async (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();
   const existing = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: '规则不存在' });
+
+  const currentLimit = Number(existing.traffic_limit_bytes || 0);
+  if (currentLimit <= 0) {
+    return res.status(400).json({ error: '当前规则为不限流量模式，如需限制请先在编辑或配额弹窗中设置上限' });
+  }
+
+  let addBytes = 0;
+  if (req.body?.addBytes !== undefined && req.body.addBytes !== null && req.body.addBytes !== '') {
+    addBytes = Math.round(Number(req.body.addBytes));
+  } else if (req.body?.addGb !== undefined && req.body.addGb !== null && req.body.addGb !== '') {
+    addBytes = Math.round(Number(req.body.addGb) * BYTES_PER_GB);
+  }
+  if (!Number.isFinite(addBytes) || addBytes <= 0) {
+    return res.status(400).json({ error: '增加的流量必须大于 0' });
+  }
+
+  const autoEnable = req.body?.autoEnable !== undefined ? Boolean(req.body.autoEnable) : true;
+  const newLimit = currentLimit + addBytes;
+  const liveStats = agentHub.getRuleStats(existing);
+  const usedBytes = Number(liveStats.bytes_in || 0) + Number(liveStats.bytes_out || 0);
+  const stillOverQuota = usedBytes >= newLimit;
+  const shouldResume = autoEnable && !existing.enabled && Boolean(existing.quota_exceeded) && !stillOverQuota;
+  const nextEnabled = shouldResume ? 1 : Number(existing.enabled);
+  const nextQuotaExceeded = stillOverQuota ? 1 : 0;
+
+  db.prepare(
+    'UPDATE rules SET traffic_limit_bytes = ?, quota_exceeded = ?, enabled = ?, updated_at = ? WHERE id = ?'
+  ).run(newLimit, nextQuotaExceeded, nextEnabled, Date.now(), id);
+
+  const updated = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
+  let startRes = { ok: true, error: '' };
+  if (shouldResume) {
+    startRes = await applyRuleChange(updated, true);
+  } else if (isLocalGateway(updated.gateway_id)) {
+    localForwarder.updateRuleLimit(id, newLimit);
+  } else {
+    agentHub.syncGatewayRules(updated.gateway_id);
+  }
+
+  logAudit('rule.add_quota', {
+    target: `${updated.name} (:${updated.listen_port})`,
+    detail: `+${formatBytesBrief(addBytes)}，新上限 ${formatBytesBrief(newLimit)}${shouldResume ? '，已自动恢复转发' : ''}`,
+    ip: getClientIp(req),
+    username: req.user.username,
+  });
+
+  res.json({
+    ok: startRes.ok,
+    resumed: shouldResume,
+    warning: stillOverQuota
+      ? `已增加配额至 ${formatBytesBrief(newLimit)}，但仍未超过当前已用流量 (${formatBytesBrief(usedBytes)})，规则保持暂停`
+      : (startRes.error || undefined),
+    rule: serializeRule(updated, getNodeMap(), getGatewayMap()),
+  });
+});
+
+router.post('/:id/reset-traffic', async (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: '规则不存在' });
+
+  const autoEnable = req.body?.autoEnable !== undefined ? Boolean(req.body.autoEnable) : true;
+  const shouldResume = autoEnable && !existing.enabled && Boolean(existing.quota_exceeded);
 
   if (isLocalGateway(existing.gateway_id)) {
     localForwarder.resetRuleTraffic(id);
@@ -436,13 +592,26 @@ router.post('/:id/reset-traffic', (req, res) => {
     agentHub.resetRemoteRuleTraffic(existing.gateway_id, id);
   }
 
+  let startRes = { ok: true, error: '' };
+  if (shouldResume) {
+    db.prepare('UPDATE rules SET enabled = 1, quota_exceeded = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
+    const resumedRow = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
+    startRes = await applyRuleChange(resumedRow, true);
+  }
+
   const updated = db.prepare('SELECT * FROM rules WHERE id = ?').get(id);
   logAudit('rule.reset_traffic', {
     target: `${updated.name} (:${updated.listen_port})`,
+    detail: shouldResume ? '已清零并自动恢复转发' : '已清零流量计数',
     ip: getClientIp(req),
     username: req.user.username,
   });
-  res.json({ ok: true, rule: serializeRule(updated, getNodeMap(), getGatewayMap()) });
+  res.json({
+    ok: true,
+    resumed: shouldResume,
+    warning: startRes.error || undefined,
+    rule: serializeRule(updated, getNodeMap(), getGatewayMap()),
+  });
 });
 
 router.post('/:id/probe', async (req, res) => {
@@ -482,10 +651,21 @@ router.post('/batch', async (req, res) => {
 
   const nextEnabled = action === 'start' ? 1 : 0;
   const affectedRemoteGws = new Set();
+  let skippedQuota = 0;
   for (const r of targetRows) {
-    db.prepare('UPDATE rules SET enabled = ?, updated_at = ? WHERE id = ?').run(nextEnabled, Date.now(), r.id);
+    if (nextEnabled) {
+      const liveStats = agentHub.getRuleStats(r);
+      const usedBytes = Number(liveStats.bytes_in || 0) + Number(liveStats.bytes_out || 0);
+      const limitBytes = Number(r.traffic_limit_bytes || 0);
+      if (limitBytes > 0 && usedBytes >= limitBytes) {
+        skippedQuota += 1;
+        continue;
+      }
+    }
+    db.prepare('UPDATE rules SET enabled = ?, quota_exceeded = CASE WHEN ? = 1 THEN 0 ELSE quota_exceeded END, updated_at = ? WHERE id = ?')
+      .run(nextEnabled, nextEnabled, Date.now(), r.id);
     if (isLocalGateway(r.gateway_id)) {
-      if (nextEnabled) await localForwarder.startRule({ ...r, enabled: 1 });
+      if (nextEnabled) await localForwarder.startRule({ ...r, enabled: 1, quota_exceeded: 0 });
       else await localForwarder.stopRule(r.id);
     } else {
       affectedRemoteGws.add(Number(r.gateway_id));
@@ -496,13 +676,13 @@ router.post('/batch', async (req, res) => {
   }
 
   logAudit(`rule.batch_${action}`, {
-    detail: `影响 ${targetRows.length} 条规则`,
+    detail: `影响 ${targetRows.length - skippedQuota} 条规则${skippedQuota > 0 ? `（跳过 ${skippedQuota} 条超额规则）` : ''}`,
     ip: getClientIp(req),
     username: req.user.username,
   });
 
   const all = db.prepare('SELECT * FROM rules ORDER BY id DESC').all();
-  res.json({ ok: true, rules: all.map((r) => serializeRule(r, getNodeMap(), getGatewayMap())) });
+  res.json({ ok: true, skippedQuota, rules: all.map((r) => serializeRule(r, getNodeMap(), getGatewayMap())) });
 });
 
 router.delete('/:id', async (req, res) => {

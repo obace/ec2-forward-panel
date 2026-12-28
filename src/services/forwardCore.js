@@ -19,8 +19,9 @@ function tuneUdpSocketBuffers(sock) {
 }
 
 class ForwardCore {
-  constructor({ udpSessionTimeoutMs = 120000 } = {}) {
+  constructor({ udpSessionTimeoutMs = 120000, onQuotaExceeded = null } = {}) {
     this.udpSessionTimeoutMs = udpSessionTimeoutMs;
+    this.onQuotaExceeded = typeof onQuotaExceeded === 'function' ? onQuotaExceeded : null;
     /** @type {Map<number, any>} ruleId -> runtime */
     this.runtimes = new Map();
   }
@@ -37,12 +38,14 @@ class ForwardCore {
     const rt = this.runtimes.get(Number(rule.id));
     if (!rt) {
       return {
-        status: rule.enabled ? 'stopped' : 'disabled',
+        status: rule.quota_exceeded ? 'quota_exceeded' : (rule.enabled ? 'stopped' : 'disabled'),
         active_connections: 0,
         bytes_in: Number(rule.bytes_in || 0),
         bytes_out: Number(rule.bytes_out || 0),
+        traffic_limit_bytes: Number(rule.traffic_limit_bytes || 0),
+        quota_exceeded: Boolean(rule.quota_exceeded),
         total_connections: Number(rule.total_connections || 0),
-        last_error: '',
+        last_error: rule.quota_exceeded ? '已达流量配额上限，已自动暂停' : '',
         started_at: 0,
         protocols_active: [],
       };
@@ -52,6 +55,8 @@ class ForwardCore {
       active_connections: rt.tcpSockets.size + rt.udpSessions.size,
       bytes_in: rt.bytesIn,
       bytes_out: rt.bytesOut,
+      traffic_limit_bytes: rt.trafficLimitBytes,
+      quota_exceeded: rt.quotaExceeded,
       total_connections: rt.totalConnections,
       last_error: rt.lastError,
       started_at: rt.startedAt,
@@ -68,6 +73,8 @@ class ForwardCore {
         activeConnections: rt.tcpSockets.size + rt.udpSessions.size,
         bytesIn: rt.bytesIn,
         bytesOut: rt.bytesOut,
+        trafficLimitBytes: rt.trafficLimitBytes,
+        quotaExceeded: rt.quotaExceeded,
         totalConnections: rt.totalConnections,
         lastError: rt.lastError,
         startedAt: rt.startedAt,
@@ -77,12 +84,46 @@ class ForwardCore {
     return out;
   }
 
+  _checkQuota(rt) {
+    if (rt.trafficLimitBytes > 0 && !rt.quotaExceeded && (rt.bytesIn + rt.bytesOut) >= rt.trafficLimitBytes) {
+      rt.quotaExceeded = true;
+      rt.status = 'quota_exceeded';
+      rt.lastError = '已达流量配额上限，已自动暂停';
+      // Stop listeners and active sockets immediately, keep runtime entry so final counters stay visible until sync
+      this.stopRule(rt.id, false).then(() => {
+        rt.status = 'quota_exceeded';
+        rt.quotaExceeded = true;
+        rt.lastError = '已达流量配额上限，已自动暂停';
+      }).catch(() => {});
+      if (this.onQuotaExceeded) {
+        try { this.onQuotaExceeded(rt); } catch (_) {}
+      }
+      return true;
+    }
+    return rt.quotaExceeded;
+  }
+
+  updateRuleLimit(ruleId, trafficLimitBytes) {
+    const rt = this.runtimes.get(Number(ruleId));
+    if (!rt) return false;
+    rt.trafficLimitBytes = Math.max(0, Number(trafficLimitBytes || 0));
+    rt.rule = { ...rt.rule, traffic_limit_bytes: rt.trafficLimitBytes };
+    if (rt.trafficLimitBytes === 0 || (rt.bytesIn + rt.bytesOut) < rt.trafficLimitBytes) {
+      rt.quotaExceeded = false;
+    } else {
+      this._checkQuota(rt);
+    }
+    return true;
+  }
+
   async startRule(rule) {
     const id = Number(rule.id);
     const prev = this.runtimes.get(id);
     const preservedIn = rule.bytes_in !== undefined ? Number(rule.bytes_in) : (prev ? prev.bytesIn : 0);
     const preservedOut = rule.bytes_out !== undefined ? Number(rule.bytes_out) : (prev ? prev.bytesOut : 0);
     const preservedConns = rule.total_connections !== undefined ? Number(rule.total_connections) : (prev ? prev.totalConnections : 0);
+
+    const preservedLimit = Math.max(0, Number(rule.traffic_limit_bytes || 0));
 
     await this.stopRule(id, true);
 
@@ -99,6 +140,8 @@ class ForwardCore {
       udpSessions: new Map(),
       bytesIn: preservedIn,
       bytesOut: preservedOut,
+      trafficLimitBytes: preservedLimit,
+      quotaExceeded: false,
       totalConnections: preservedConns,
       lastFlushedIn: preservedIn,
       lastFlushedOut: preservedOut,
@@ -106,6 +149,17 @@ class ForwardCore {
       protocolsActive: [],
     };
     this.runtimes.set(id, rt);
+
+    if (rt.trafficLimitBytes > 0 && (rt.bytesIn + rt.bytesOut) >= rt.trafficLimitBytes) {
+      rt.quotaExceeded = true;
+      rt.status = 'quota_exceeded';
+      rt.lastError = '已达流量配额上限，已自动暂停';
+      rt.startedAt = 0;
+      if (this.onQuotaExceeded) {
+        try { this.onQuotaExceeded(rt); } catch (_) {}
+      }
+      return { ok: false, quotaExceeded: true, error: rt.lastError };
+    }
 
     const proto = String(rule.protocol || 'tcp').toLowerCase();
     const wantTcp = proto === 'tcp' || proto === 'both';
@@ -172,6 +226,7 @@ class ForwardCore {
 
         clientSock.on('data', (chunk) => {
           rt.bytesIn += chunk.length;
+          if (this._checkQuota(rt)) { cleanup(); return; }
           if (!upstreamSock.destroyed && !upstreamSock.write(chunk)) {
             clientSock.pause();
           }
@@ -182,6 +237,7 @@ class ForwardCore {
 
         upstreamSock.on('data', (chunk) => {
           rt.bytesOut += chunk.length;
+          if (this._checkQuota(rt)) { cleanup(); return; }
           if (!clientSock.destroyed && !clientSock.write(chunk)) {
             upstreamSock.pause();
           }
@@ -238,8 +294,10 @@ class ForwardCore {
       server.once('error', onInitError);
 
       server.on('message', (msg, rinfo) => {
+        if (rt.quotaExceeded) return;
         const key = `${rinfo.address}:${rinfo.port}`;
         rt.bytesIn += msg.length;
+        if (this._checkQuota(rt)) return;
 
         let session = rt.udpSessions.get(key);
         if (!session) {
@@ -255,8 +313,10 @@ class ForwardCore {
           rt.totalConnections += 1;
 
           upstream.on('message', (resp) => {
+            if (rt.quotaExceeded) return;
             session.lastActive = Date.now();
             rt.bytesOut += resp.length;
+            if (this._checkQuota(rt)) return;
             server.send(resp, session.clientPort, session.clientAddress, () => {});
           });
 
@@ -336,7 +396,7 @@ class ForwardCore {
     }
     await Promise.all(closePromises);
 
-    rt.status = 'stopped';
+    rt.status = rt.quotaExceeded ? 'quota_exceeded' : 'stopped';
     rt.protocolsActive = [];
     rt.startedAt = 0;
 
@@ -355,6 +415,7 @@ class ForwardCore {
     if (rt) {
       rt.bytesIn = 0;
       rt.bytesOut = 0;
+      rt.quotaExceeded = false;
       rt.totalConnections = 0;
       rt.lastFlushedIn = 0;
       rt.lastFlushedOut = 0;

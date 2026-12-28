@@ -1,13 +1,36 @@
 'use strict';
 
 const ForwardCore = require('./forwardCore');
-const { getDb, getSetting } = require('./db');
+const { getDb, getSetting, logAudit } = require('./db');
 const { UDP_SESSION_TIMEOUT_MS, TRAFFIC_FLUSH_INTERVAL_MS } = require('../config');
 
 class LocalForwarder {
   constructor() {
-    this.core = new ForwardCore({ udpSessionTimeoutMs: UDP_SESSION_TIMEOUT_MS });
+    this.core = new ForwardCore({
+      udpSessionTimeoutMs: UDP_SESSION_TIMEOUT_MS,
+      onQuotaExceeded: (rt) => this._handleQuotaExceeded(rt),
+    });
     this.flushTimer = null;
+  }
+
+  _handleQuotaExceeded(rt) {
+    try {
+      const db = getDb();
+      const row = db.prepare('SELECT name, listen_port, traffic_limit_bytes FROM rules WHERE id = ?').get(rt.id);
+      db.prepare(
+        'UPDATE rules SET enabled = 0, quota_exceeded = 1, bytes_in = ?, bytes_out = ?, total_connections = ?, updated_at = ? WHERE id = ?'
+      ).run(rt.bytesIn, rt.bytesOut, rt.totalConnections, Date.now(), rt.id);
+      rt.lastFlushedIn = rt.bytesIn;
+      rt.lastFlushedOut = rt.bytesOut;
+      rt.lastFlushedConns = rt.totalConnections;
+      logAudit('rule.quota_exceeded', {
+        target: row ? `${row.name} (:${row.listen_port})` : `规则 #${rt.id}`,
+        detail: `已用 ${rt.bytesIn + rt.bytesOut} / 上限 ${rt.trafficLimitBytes} bytes，已自动暂停转发`,
+        username: 'system',
+      });
+    } catch (err) {
+      console.error(`Quota exceeded update error for rule #${rt.id}:`, err.message);
+    }
   }
 
   getLocalGatewayId() {
@@ -58,8 +81,12 @@ class LocalForwarder {
   resetRuleTraffic(ruleId) {
     this.core.resetRuleTraffic(ruleId);
     getDb()
-      .prepare('UPDATE rules SET bytes_in = 0, bytes_out = 0, total_connections = 0, updated_at = ? WHERE id = ?')
+      .prepare('UPDATE rules SET bytes_in = 0, bytes_out = 0, quota_exceeded = 0, total_connections = 0, updated_at = ? WHERE id = ?')
       .run(Date.now(), Number(ruleId));
+  }
+
+  updateRuleLimit(ruleId, limitBytes) {
+    return this.core.updateRuleLimit(ruleId, limitBytes);
   }
 
   flushRuleStats(rt) {

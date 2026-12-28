@@ -32,7 +32,28 @@ function buildAgentWsUrl(masterUrl) {
 }
 
 const WS_URL = buildAgentWsUrl(MASTER_URL);
-const core = new ForwardCore({ udpSessionTimeoutMs: UDP_TIMEOUT_MS });
+const core = new ForwardCore({
+  udpSessionTimeoutMs: UDP_TIMEOUT_MS,
+  onQuotaExceeded: (rt) => {
+    console.warn(`规则 #${rt.id} 已达流量配额上限 (${rt.bytesIn + rt.bytesOut} / ${rt.trafficLimitBytes} bytes)，已自动暂停`);
+    const target = cachedRules.find((r) => Number(r.id) === Number(rt.id));
+    if (target) {
+      target.enabled = 0;
+      target.quota_exceeded = 1;
+      target.bytes_in = rt.bytesIn;
+      target.bytes_out = rt.bytesOut;
+      target.total_connections = rt.totalConnections;
+    }
+    saveRulesCache(cachedRules);
+    sendJson({
+      type: 'rule.quota_exceeded',
+      ruleId: rt.id,
+      bytesIn: rt.bytesIn,
+      bytesOut: rt.bytesOut,
+      totalConnections: rt.totalConnections,
+    });
+  },
+});
 let cachedRules = [];
 let activeWs = null;
 let reconnectAttempt = 0;
@@ -86,6 +107,9 @@ async function applyRules(nextRules) {
     if (!next.enabled) continue;
     const prev = prevMap.get(id);
     if (prev && core.hasRule(id) && ForwardCore.ruleConfigEquals(prev, next)) {
+      if (Number(prev.traffic_limit_bytes || 0) !== Number(next.traffic_limit_bytes || 0)) {
+        core.updateRuleLimit(id, next.traffic_limit_bytes);
+      }
       continue;
     }
     try {

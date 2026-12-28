@@ -122,7 +122,7 @@ router.get('/export', (req, res) => {
     .prepare('SELECT id, name, host, ssh_port, username, auth_type, node_type, gateway_id, tags, notes FROM nodes ORDER BY id ASC')
     .all();
   const rules = db
-    .prepare('SELECT id, name, node_id, gateway_id, protocol, listen_host, listen_port, target_host, target_port, enabled, notes FROM rules ORDER BY id ASC')
+    .prepare('SELECT id, name, node_id, gateway_id, protocol, listen_host, listen_port, target_host, target_port, enabled, traffic_limit_bytes, notes FROM rules ORDER BY id ASC')
     .all();
   const payload = {
     exportedAt: new Date().toISOString(),

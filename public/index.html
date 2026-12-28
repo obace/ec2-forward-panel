@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=13" />
   <link rel="manifest" href="/site.webmanifest?v=13" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=15" />
+  <link rel="stylesheet" href="/styles.css?v=16" />
 </head>
 <body>
   <!-- Enterprise Split Login -->
@@ -372,6 +372,7 @@
                 <option value="">全部状态</option>
                 <option value="running">运行中</option>
                 <option value="disabled">已停用</option>
+                <option value="quota_exceeded">超额暂停</option>
                 <option value="error">异常</option>
               </select>
             </div>
@@ -746,6 +747,21 @@
           </div>
           <div class="forward-preview" id="rule-preview">TCP · entry:port → target:port</div>
           <div class="form-group">
+            <label>流量配额 (GB，可选)</label>
+            <div class="input-with-btn">
+              <input id="rule-traffic-limit-gb" type="number" min="0" step="any" placeholder="0 或留空表示不限流量" />
+              <div class="quota-presets" id="rule-quota-presets">
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="0">不限</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="50">50G</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="100">100G</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="200">200G</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="500">500G</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-quota-gb="1024">1T</button>
+              </div>
+            </div>
+            <div class="form-hint">双向总流量（↓ + ↑）达到上限后自动暂停转发，需管理员追加配额或重置流量后恢复。</div>
+          </div>
+          <div class="form-group">
             <label>备注</label>
             <input id="rule-notes" type="text" placeholder="可选说明" />
           </div>
@@ -1066,6 +1082,66 @@
     </div>
   </div>
 
+  <!-- Quota Management Modal -->
+  <div id="quota-modal" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="quota-modal-title">流量配额管理</h3>
+          <p id="quota-modal-subtitle" class="card-desc"></p>
+        </div>
+        <button class="icon-btn" data-close-modal="quota-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <input id="quota-rule-id" type="hidden" />
+        <div class="quota-summary-box">
+          <div class="quota-summary-top">
+            <span id="quota-summary-label" class="muted-text">当前用量</span>
+            <span id="quota-summary-badge" class="badge">不限流量</span>
+          </div>
+          <div class="quota-summary-val tabular mono" id="quota-summary-value">0 B / 不限</div>
+          <div class="quota-bar quota-bar-lg">
+            <div id="quota-summary-bar" class="quota-bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div id="quota-add-section" class="form-group" style="margin-top:16px;">
+          <label>追加流量配额 (GB)</label>
+          <div class="quota-presets" style="margin-bottom:8px;">
+            <button type="button" class="btn btn-secondary btn-xs" data-add-quota-gb="50">+50G</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-add-quota-gb="100">+100G</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-add-quota-gb="200">+200G</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-add-quota-gb="500">+500G</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-add-quota-gb="1024">+1T</button>
+          </div>
+          <div class="input-with-btn">
+            <input id="quota-add-gb" type="number" min="0.01" step="any" placeholder="输入追加 GB，如 100" />
+            <button type="button" id="quota-add-btn" class="btn btn-primary btn-sm">追加配额</button>
+          </div>
+        </div>
+
+        <div id="quota-set-section" class="form-group hidden" style="margin-top:16px;">
+          <label>设置流量上限 (GB)</label>
+          <div class="input-with-btn">
+            <input id="quota-set-gb" type="number" min="0" step="any" placeholder="如 200（0 表示不限）" />
+            <button type="button" id="quota-set-btn" class="btn btn-primary btn-sm">应用上限</button>
+          </div>
+        </div>
+
+        <label class="checkbox-row" style="margin-top:10px;">
+          <input id="quota-auto-resume" type="checkbox" checked />
+          <span>操作后自动恢复已暂停的转发</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="quota-unlimited-btn" class="btn btn-ghost btn-sm">设为不限</button>
+        <button type="button" id="quota-reset-btn" class="btn btn-secondary btn-sm">重置已用流量</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost" data-close-modal="quota-modal">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Modal -->
   <div id="confirm-modal" class="modal-backdrop hidden">
     <div class="modal modal-sm">
@@ -1088,6 +1164,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=15"></script>
+  <script src="/app.js?v=16"></script>
 </body>
 </html>

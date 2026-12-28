@@ -200,6 +200,8 @@ function initDb() {
       enabled INTEGER NOT NULL DEFAULT 1,
       bytes_in INTEGER NOT NULL DEFAULT 0,
       bytes_out INTEGER NOT NULL DEFAULT 0,
+      traffic_limit_bytes INTEGER NOT NULL DEFAULT 0,
+      quota_exceeded INTEGER NOT NULL DEFAULT 0,
       total_connections INTEGER NOT NULL DEFAULT 0,
       notes TEXT DEFAULT '',
       created_at INTEGER NOT NULL,
@@ -251,6 +253,12 @@ function runMigrations() {
   const ruleCols = db.prepare('PRAGMA table_info(rules)').all().map((c) => c.name);
   if (!ruleCols.includes('gateway_id')) {
     db.exec('ALTER TABLE rules ADD COLUMN gateway_id INTEGER');
+  }
+  if (!ruleCols.includes('traffic_limit_bytes')) {
+    db.exec('ALTER TABLE rules ADD COLUMN traffic_limit_bytes INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!ruleCols.includes('quota_exceeded')) {
+    db.exec('ALTER TABLE rules ADD COLUMN quota_exceeded INTEGER NOT NULL DEFAULT 0');
   }
 
   // Pure Master mode: remove unused legacy local gateway if it has no nodes or rules

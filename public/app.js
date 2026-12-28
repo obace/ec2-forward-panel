@@ -16,7 +16,7 @@
     credentials: [],
     scripts: [],
     exposedPorts: { tcp: [], udp: [], byGateway: [] },
-    forwardSummary: { totalRules: 0, activeRules: 0, errorRules: 0, activeConnections: 0, totalBytesIn: 0, totalBytesOut: 0, totalSpeedIn: 0, totalSpeedOut: 0, totalConnections: 0 },
+    forwardSummary: { totalRules: 0, activeRules: 0, errorRules: 0, quotaExceededRules: 0, activeConnections: 0, totalBytesIn: 0, totalBytesOut: 0, totalSpeedIn: 0, totalSpeedOut: 0, totalConnections: 0 },
     liveWs: null,
     sshWs: null,
     term: null,
@@ -69,6 +69,8 @@
     'rule.start': '启用规则',
     'rule.stop': '停用规则',
     'rule.restart': '重载规则',
+    'rule.quota_exceeded': '超额暂停',
+    'rule.add_quota': '追加流量配额',
     'rule.reset_traffic': '重置流量',
     'rule.batch_start': '批量启用',
     'rule.batch_stop': '批量停用',
@@ -87,6 +89,7 @@
   const ICONS = {
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     probe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+    quota: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 12l4-4"/><path d="M12 2v10h10"/></svg>',
     reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
     restart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
@@ -717,23 +720,30 @@
 
     const hDot = $('health-dot');
     const hText = $('health-text');
+    const quotaCnt = Number(state.forwardSummary.quotaExceededRules || 0);
     if (hDot && hText) {
       if (gwTotal === 0) {
         hDot.className = 'status-dot warn';
         hText.innerHTML = '<strong>控制平面已就绪</strong> · 尚未接入中继节点';
-      } else if (gwOnline === gwTotal) {
-        hDot.className = 'status-dot online';
-        hText.innerHTML = `<strong>所有系统运行正常</strong> · ${gwOnline} 个中继节点在线，${state.forwardSummary.activeRules} 条转发规则活跃`;
-      } else {
+      } else if (gwOnline < gwTotal) {
         hDot.className = 'status-dot offline';
         hText.innerHTML = `<strong>部分节点离线</strong> · ${gwOnline}/${gwTotal} 个中继在线，请检查离线机器状态`;
+      } else if (quotaCnt > 0) {
+        hDot.className = 'status-dot warn';
+        hText.innerHTML = `<strong>流量配额告警</strong> · ${quotaCnt} 条转发规则已达上限暂停，请及时扩容或重置`;
+      } else {
+        hDot.className = 'status-dot online';
+        hText.innerHTML = `<strong>所有系统运行正常</strong> · ${gwOnline} 个中继节点在线，${state.forwardSummary.activeRules} 条转发规则活跃`;
       }
     }
 
     const fs = state.forwardSummary;
     $('kpi-rules-active').textContent = fs.activeRules;
     $('kpi-rules-total').textContent = `/ ${fs.totalRules}`;
-    $('kpi-rules-foot').textContent = fs.errorRules > 0 ? `${fs.errorRules} 条异常或离线` : 'TCP / UDP 实时中继';
+    const footParts = [];
+    if (quotaCnt > 0) footParts.push(`${quotaCnt} 条超额暂停`);
+    if (fs.errorRules > 0) footParts.push(`${fs.errorRules} 条异常或离线`);
+    $('kpi-rules-foot').textContent = footParts.length ? footParts.join(' · ') : 'TCP / UDP 实时中继';
     $('kpi-active-conns').textContent = fs.activeConnections;
     $('kpi-total-conns').textContent = fs.totalConnections;
     $('kpi-total-traffic').textContent = formatBytes(fs.totalBytesIn + fs.totalBytesOut);
@@ -1086,12 +1096,31 @@
         const pubHost = r.gatewayPublicHost || gatewayPublicHost(r.gatewayId);
         const statusBadge = r.status === 'running'
           ? '<span class="badge badge-online"><i class="legend-dot online"></i>运行中</span>'
-          : r.status === 'error'
-            ? '<span class="badge badge-offline"><i class="legend-dot offline"></i>异常</span>'
-            : r.status === 'offline'
-              ? '<span class="badge badge-warn">中继离线</span>'
-              : '<span class="badge">已停用</span>';
+          : r.status === 'quota_exceeded'
+            ? '<span class="badge badge-offline"><i class="legend-dot offline"></i>超额暂停</span>'
+            : r.status === 'error'
+              ? '<span class="badge badge-offline"><i class="legend-dot offline"></i>异常</span>'
+              : r.status === 'offline'
+                ? '<span class="badge badge-warn">中继离线</span>'
+                : '<span class="badge">已停用</span>';
         const hasSpd = (r.speedIn || 0) > 0 || (r.speedOut || 0) > 0;
+        const limitBytes = Number(r.trafficLimitBytes || 0);
+        const usedBytes = Number(r.bytesIn || 0) + Number(r.bytesOut || 0);
+        let quotaHtml = '';
+        if (limitBytes > 0) {
+          const pctRaw = (usedBytes / limitBytes) * 100;
+          const pctBar = Math.min(100, Math.round(pctRaw));
+          const qCls = pctRaw >= 100 || r.quotaExceeded ? 'danger' : (pctRaw >= 80 ? 'warn' : '');
+          quotaHtml = `
+            <div class="quota-mini">
+              <div class="quota-mini-text ${qCls}">
+                <span>${formatBytes(usedBytes)} / ${formatBytes(limitBytes)}</span>
+                <span>${pctBar}%</span>
+              </div>
+              <div class="quota-bar"><div class="quota-bar-fill ${qCls}" style="width:${pctBar}%"></div></div>
+            </div>
+          `;
+        }
         rowsHtml.push(`
           <tr>
             <td>
@@ -1114,6 +1143,7 @@
             <td class="mono tabular traffic-cell">
               ↓ ${formatBytes(r.bytesIn)}<br/>↑ ${formatBytes(r.bytesOut)}
               ${hasSpd ? `<div class="speed-line">↓${formatSpeed(r.speedIn)} ↑${formatSpeed(r.speedOut)}</div>` : ''}
+              ${quotaHtml}
             </td>
             <td>
               <label class="switch">
@@ -1125,6 +1155,7 @@
               <div class="row-actions">
                 <button class="icon-btn" title="复制连接地址" data-action="rule-copy" data-id="${r.id}">${ICONS.copy}</button>
                 <button class="icon-btn" title="探测目标连通性" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
+                <button class="icon-btn" title="流量配额管理" data-action="rule-quota" data-id="${r.id}">${ICONS.quota}</button>
                 <button class="icon-btn" title="重置流量计数" data-action="rule-reset" data-id="${r.id}">${ICONS.reset}</button>
                 <button class="icon-btn" title="重载规则" data-action="rule-restart" data-id="${r.id}">${ICONS.restart}</button>
                 <button class="icon-btn" title="编辑" data-action="rule-edit" data-id="${r.id}">${ICONS.edit}</button>
@@ -1478,10 +1509,56 @@
     $('rule-target-host').value = src.targetHost || '';
     $('rule-target-port').value = src.targetPort || '';
     $('rule-notes').value = src.notes || '';
+    const limitBytes = Number(src.trafficLimitBytes || 0);
+    $('rule-traffic-limit-gb').value = limitBytes > 0 ? String(Number((limitBytes / (1024 * 1024 * 1024)).toFixed(3))) : '';
     $('rule-enabled').checked = src.enabled !== undefined ? Boolean(src.enabled) : true;
     updateRulePreview();
     openModal('rule-modal');
     if (!rule && !src.listenPort) await suggestFreePort(prefill?.preferredBase || null);
+  }
+
+  function renderQuotaModalState(rule) {
+    if (!rule) return;
+    $('quota-rule-id').value = rule.id;
+    $('quota-modal-title').textContent = `流量配额 · ${rule.name}`;
+    const pubHost = rule.gatewayPublicHost || gatewayPublicHost(rule.gatewayId);
+    $('quota-modal-subtitle').textContent = `${pubHost}:${rule.listenPort} → ${rule.targetHost}:${rule.targetPort}`;
+
+    const used = Number(rule.bytesIn || 0) + Number(rule.bytesOut || 0);
+    const limit = Number(rule.trafficLimitBytes || 0);
+    const badge = $('quota-summary-badge');
+    const bar = $('quota-summary-bar');
+    if (limit > 0) {
+      const pctRaw = (used / limit) * 100;
+      const pctBar = Math.min(100, Math.round(pctRaw));
+      const cls = pctRaw >= 100 || rule.quotaExceeded ? 'danger' : (pctRaw >= 80 ? 'warn' : '');
+      $('quota-summary-value').textContent = `${formatBytes(used)} / ${formatBytes(limit)} (${pctBar}%)`;
+      bar.style.width = `${pctBar}%`;
+      bar.className = `quota-bar-fill ${cls}`;
+      badge.className = `badge ${rule.quotaExceeded ? 'badge-offline' : (pctRaw >= 80 ? 'badge-warn' : 'badge-online')}`;
+      badge.textContent = rule.quotaExceeded ? '超额暂停' : '配额生效中';
+      $('quota-add-section').classList.remove('hidden');
+      $('quota-set-section').classList.add('hidden');
+      $('quota-unlimited-btn').classList.remove('hidden');
+    } else {
+      $('quota-summary-value').textContent = `${formatBytes(used)} / 不限`;
+      bar.style.width = '0%';
+      bar.className = 'quota-bar-fill';
+      badge.className = 'badge';
+      badge.textContent = '不限流量';
+      $('quota-add-section').classList.add('hidden');
+      $('quota-set-section').classList.remove('hidden');
+      $('quota-unlimited-btn').classList.add('hidden');
+    }
+    $('quota-auto-resume').checked = true;
+  }
+
+  function openQuotaModal(rule) {
+    if (!rule) return;
+    $('quota-add-gb').value = '';
+    $('quota-set-gb').value = '';
+    renderQuotaModalState(rule);
+    openModal('quota-modal');
   }
 
   // Port Scan Modal
@@ -1699,7 +1776,7 @@
         openCmdk();
         return;
       }
-      if (e.key === 'Escape') ['cmdk-modal', 'node-modal', 'batch-node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
+      if (e.key === 'Escape') ['cmdk-modal', 'node-modal', 'batch-node-modal', 'rule-modal', 'quota-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
     });
 
     $('login-form').addEventListener('submit', async (e) => {
@@ -1853,7 +1930,8 @@
       state.rules = data.rules || [];
       renderRules();
       renderTopology();
-      toast('已全部启用', 'success');
+      if (data.skippedQuota > 0) toast(`已启用可用规则（跳过 ${data.skippedQuota} 条超额暂停规则）`, 'warning', 4500);
+      else toast('已全部启用', 'success');
     }));
     $('rules-stop-all').addEventListener('click', () => confirmAction('批量停用', '确定停用全部转发规则吗？当前连接将被中断。', async () => {
       const data = await api('/api/rules/batch', { method: 'POST', body: { action: 'stop' } });
@@ -1991,16 +2069,90 @@
       updateRulePreview();
     });
     $('suggest-port-btn').addEventListener('click', () => suggestFreePort());
+    document.querySelectorAll('#rule-quota-presets [data-quota-gb]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gb = Number(btn.dataset.quotaGb);
+        $('rule-traffic-limit-gb').value = gb > 0 ? String(gb) : '';
+      });
+    });
+
+    const runAddQuota = async (addGb) => {
+      const id = Number($('quota-rule-id').value);
+      if (!id) return;
+      if (!Number.isFinite(addGb) || addGb <= 0) return toast('请输入大于 0 的追加流量 (GB)', 'warning');
+      try {
+        const res = await api(`/api/rules/${id}/add-quota`, {
+          method: 'POST',
+          body: { addGb, autoEnable: $('quota-auto-resume').checked },
+        });
+        if (res.warning) toast(res.warning, 'warning', 4500);
+        else toast(res.resumed ? `已追加 ${addGb} GB 并恢复转发` : `已追加 ${addGb} GB 配额`, 'success');
+        $('quota-add-gb').value = '';
+        await loadRules();
+        const updated = state.rules.find((r) => r.id === id);
+        if (updated) renderQuotaModalState(updated);
+      } catch (err) { toast(err.message, 'error'); }
+    };
+
+    document.querySelectorAll('[data-add-quota-gb]').forEach((btn) => {
+      btn.addEventListener('click', () => runAddQuota(Number(btn.dataset.addQuotaGb)));
+    });
+    $('quota-add-btn').addEventListener('click', () => runAddQuota(Number($('quota-add-gb').value)));
+    $('quota-set-btn').addEventListener('click', async () => {
+      const id = Number($('quota-rule-id').value);
+      const raw = $('quota-set-gb').value.trim();
+      const gb = raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(gb) || gb < 0) return toast('请输入有效的流量上限 (GB)', 'warning');
+      try {
+        const res = await api(`/api/rules/${id}`, { method: 'PUT', body: { trafficLimitGb: gb } });
+        if (res.warning) toast(res.warning, 'warning', 4500);
+        else toast(gb > 0 ? `已设置流量上限为 ${gb} GB` : '已设为不限流量', 'success');
+        $('quota-set-gb').value = '';
+        await loadRules();
+        const updated = state.rules.find((r) => r.id === id);
+        if (updated) renderQuotaModalState(updated);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    $('quota-unlimited-btn').addEventListener('click', async () => {
+      const id = Number($('quota-rule-id').value);
+      if (!id) return;
+      const cur = state.rules.find((r) => r.id === id);
+      const shouldResume = Boolean(cur && !cur.enabled && cur.quotaExceeded && $('quota-auto-resume').checked);
+      try {
+        await api(`/api/rules/${id}`, {
+          method: 'PUT',
+          body: shouldResume ? { trafficLimitGb: 0, enabled: true } : { trafficLimitGb: 0 },
+        });
+        toast(shouldResume ? '已设为不限流量并恢复转发' : '已设为不限流量', 'success');
+        await loadRules();
+        const updated = state.rules.find((r) => r.id === id);
+        if (updated) renderQuotaModalState(updated);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    $('quota-reset-btn').addEventListener('click', async () => {
+      const id = Number($('quota-rule-id').value);
+      if (!id) return;
+      try {
+        const res = await api(`/api/rules/${id}/reset-traffic`, { method: 'POST', body: { autoEnable: $('quota-auto-resume').checked } });
+        if (res.warning) toast(res.warning, 'warning', 4500);
+        else toast(res.resumed ? '流量已重置并恢复转发' : '流量计数已重置', 'success');
+        await loadRules();
+        const updated = state.rules.find((r) => r.id === id);
+        if (updated) renderQuotaModalState(updated);
+      } catch (err) { toast(err.message, 'error'); }
+    });
 
     $('rule-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = $('rule-id').value;
+      const limitGbRaw = $('rule-traffic-limit-gb').value.trim();
       const payload = {
         gatewayId: Number($('rule-gateway-id').value || defaultGatewayId()),
         nodeId: $('rule-node-id').value ? Number($('rule-node-id').value) : null,
         name: $('rule-name').value.trim(), protocol: $('rule-protocol').value,
         listenHost: $('rule-listen-host').value.trim() || '0.0.0.0', listenPort: Number($('rule-listen-port').value),
         targetHost: $('rule-target-host').value.trim(), targetPort: Number($('rule-target-port').value),
+        trafficLimitGb: limitGbRaw === '' ? 0 : Number(limitGbRaw),
         notes: $('rule-notes').value.trim(), enabled: $('rule-enabled').checked,
       };
       const btn = $('rule-save-btn'); btn.disabled = true;
@@ -2211,9 +2363,12 @@
           if (res.note) toast(res.note, 'info');
           else if (res.ok) toast(`目标连通正常 (${res.latencyMs}ms)`, 'success');
           else toast(`目标不可达：${res.error}`, 'error');
+        } else if (action === 'rule-quota') {
+          const rule = state.rules.find((r) => r.id === id);
+          if (rule) openQuotaModal(rule);
         } else if (action === 'rule-reset') {
-          await api(`/api/rules/${id}/reset-traffic`, { method: 'POST' });
-          toast('流量计数已重置', 'success');
+          const res = await api(`/api/rules/${id}/reset-traffic`, { method: 'POST' });
+          toast(res.resumed ? '流量已重置并恢复转发' : '流量计数已重置', 'success');
           await loadRules();
         } else if (action === 'rule-restart') {
           const res = await api(`/api/rules/${id}/restart`, { method: 'POST' });
