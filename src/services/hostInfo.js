@@ -4,6 +4,82 @@ const os = require('node:os');
 const fs = require('node:fs');
 
 let prevCpuTimes = null;
+let prevNetSample = null;
+let cachedOsName = '';
+
+function getOsPrettyName() {
+  if (cachedOsName) return cachedOsName;
+  try {
+    const content = fs.readFileSync('/etc/os-release', 'utf8');
+    const m = content.match(/^PRETTY_NAME=(?:"([^"]+)"|'([^']+)'|(.+))$/m);
+    if (m) {
+      cachedOsName = (m[1] || m[2] || m[3] || '').trim();
+      return cachedOsName;
+    }
+  } catch (_) {}
+  cachedOsName = `${os.type()} ${os.release()}`;
+  return cachedOsName;
+}
+
+function sampleNetworkStats() {
+  try {
+    const raw = fs.readFileSync('/proc/net/dev', 'utf8');
+    let rxBytes = 0;
+    let txBytes = 0;
+    for (const line of raw.split('\n').slice(2)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('lo:')) continue;
+      const parts = trimmed.split(':');
+      if (parts.length < 2) continue;
+      const iface = parts[0].trim();
+      if (/^(docker|br-|veth|virbr|tun|tap)/i.test(iface)) continue;
+      const cols = parts[1].trim().split(/\s+/);
+      rxBytes += Number(cols[0]) || 0;
+      txBytes += Number(cols[8]) || 0;
+    }
+    const now = Date.now();
+    let rxSpeed = 0;
+    let txSpeed = 0;
+    if (prevNetSample && now > prevNetSample.at) {
+      const dt = (now - prevNetSample.at) / 1000;
+      if (dt >= 0.4 && rxBytes >= prevNetSample.rxBytes && txBytes >= prevNetSample.txBytes) {
+        rxSpeed = Math.round((rxBytes - prevNetSample.rxBytes) / dt);
+        txSpeed = Math.round((txBytes - prevNetSample.txBytes) / dt);
+      }
+    }
+    prevNetSample = { rxBytes, txBytes, at: now };
+    return { rxBytes, txBytes, rxSpeed, txSpeed };
+  } catch {
+    return null;
+  }
+}
+
+function sampleMemDetail() {
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  let usedMem = Math.max(0, totalMem - freeMem);
+  let availMem = freeMem;
+  let swapTotal = 0;
+  let swapUsed = 0;
+  try {
+    const meminfo = fs.readFileSync('/proc/meminfo', 'utf8');
+    const getKb = (k) => {
+      const m = meminfo.match(new RegExp(`^${k}:\\s+(\\d+)`, 'm'));
+      return m ? Number(m[1]) * 1024 : 0;
+    };
+    const mt = getKb('MemTotal');
+    const ma = getKb('MemAvailable');
+    if (mt > 0 && ma > 0) {
+      availMem = ma;
+      usedMem = Math.max(0, mt - ma);
+    }
+    swapTotal = getKb('SwapTotal');
+    const swapFree = getKb('SwapFree');
+    swapUsed = Math.max(0, swapTotal - swapFree);
+  } catch (_) {}
+  const percent = totalMem > 0 ? Math.round((usedMem / totalMem) * 1000) / 10 : 0;
+  return { total: totalMem, used: usedMem, free: availMem, percent, swapTotal, swapUsed };
+}
 
 function sampleCpuPercent() {
   const cpus = os.cpus();
@@ -109,31 +185,32 @@ async function detectPublicIp(force = false) {
 }
 
 function getHostMetrics() {
-  const totalMem = os.totalmem();
-  const freeMem = os.freemem();
-  const usedMem = Math.max(0, totalMem - freeMem);
-  const memPercent = totalMem > 0 ? Math.round((usedMem / totalMem) * 1000) / 10 : 0;
+  const mem = sampleMemDetail();
   const cpuPercent = sampleCpuPercent();
   const load = os.loadavg().map((n) => Math.round(n * 100) / 100);
   const disk = getRootDiskUsage();
+  const net = sampleNetworkStats();
 
   return {
     hostname: os.hostname(),
+    os: getOsPrettyName(),
     platform: `${os.type()} ${os.release()}`,
     arch: os.arch(),
     cpus: os.cpus().length,
     cpuPercent: cpuPercent !== null ? cpuPercent : Math.min(100, Math.round((load[0] / Math.max(1, os.cpus().length)) * 1000) / 10),
     loadAvg: load,
-    mem: { total: totalMem, used: usedMem, free: freeMem, percent: memPercent },
+    mem,
     disk,
+    net,
     uptimeSec: Math.floor(os.uptime()),
     nodeVersion: process.version,
     localIps: getLocalIps(),
   };
 }
 
-// Prime CPU baseline
+// Prime CPU & network baselines
 sampleCpuPercent();
+sampleNetworkStats();
 
 module.exports = {
   getHostMetrics,

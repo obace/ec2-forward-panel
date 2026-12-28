@@ -514,9 +514,9 @@
           }
           state.forwardSummary = msg.forwardSummary;
           state.exposedPorts = msg.exposedPorts;
-          const prevRuleSig = (state.rules || []).map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.listenPort}:${r.targetHost}:${r.targetPort}`).join('|');
+          const prevRuleSig = (state.rules || []).map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.status}:${r.listenPort}:${r.targetHost}:${r.targetPort}:${r.bytesIn}:${r.bytesOut}:${r.speedIn}:${r.speedOut}:${r.activeConnections}`).join('|');
           state.rules = msg.rules || [];
-          const nextRuleSig = state.rules.map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.listenPort}:${r.targetHost}:${r.targetPort}`).join('|');
+          const nextRuleSig = state.rules.map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.status}:${r.listenPort}:${r.targetHost}:${r.targetPort}:${r.bytesIn}:${r.bytesOut}:${r.speedIn}:${r.speedOut}:${r.activeConnections}`).join('|');
           $('nav-rules-badge').textContent = state.rules.length;
           renderOverview();
           if (state.activeTab === 'overview') renderTopology();
@@ -807,6 +807,73 @@
     }
   }
 
+  function formatUptimeShort(sec) {
+    const s = Math.floor(Number(sec || 0));
+    if (s <= 0) return '-';
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}天 ${h}时`;
+    if (h > 0) return `${h}时 ${m}分`;
+    return `${Math.max(1, m)}分钟`;
+  }
+
+  function formatRelTime(ts) {
+    const t = Number(ts || 0);
+    if (!t) return '未检测';
+    const diff = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (diff < 15) return '刚刚';
+    if (diff < 60) return `${diff}秒前`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
+    return `${Math.floor(diff / 86400)}天前`;
+  }
+
+  function shortenOs(osStr) {
+    if (!osStr) return '';
+    return String(osStr)
+      .replace(/^Debian GNU\/Linux\s+/i, 'Debian ')
+      .replace(/^Ubuntu\s+([\d.]+).*/i, 'Ubuntu $1')
+      .replace(/^Amazon Linux\s+/i, 'AL ')
+      .replace(/^CentOS Linux\s+/i, 'CentOS ')
+      .replace(/^Red Hat Enterprise Linux\s+/i, 'RHEL ')
+      .replace(/^AlmaLinux\s+/i, 'Alma ')
+      .replace(/^Rocky Linux\s+/i, 'Rocky ')
+      .replace(/\s*\([^)]*\)\s*/g, ' ')
+      .trim()
+      .slice(0, 22);
+  }
+
+  function latencyClass(ms) {
+    const n = Number(ms || 0);
+    if (n <= 0) return '';
+    if (n < 60) return 'good';
+    if (n < 180) return 'warn';
+    return 'bad';
+  }
+
+  function getHostRuleSummary(node) {
+    const matched = state.rules.filter((r) => (
+      Number(r.nodeId) === Number(node.id) ||
+      (Number(r.gatewayId) === Number(node.gatewayId) && String(r.targetHost || '').trim() === String(node.host || '').trim())
+    ));
+    let bytesIn = 0;
+    let bytesOut = 0;
+    let speedIn = 0;
+    let speedOut = 0;
+    let activeConns = 0;
+    let runningCount = 0;
+    for (const r of matched) {
+      bytesIn += Number(r.bytesIn || 0);
+      bytesOut += Number(r.bytesOut || 0);
+      speedIn += Number(r.speedIn || 0);
+      speedOut += Number(r.speedOut || 0);
+      activeConns += Number(r.activeConnections || 0);
+      if (r.status === 'running') runningCount += 1;
+    }
+    return { matched, count: matched.length, runningCount, bytesIn, bytesOut, speedIn, speedOut, activeConns };
+  }
+
   // Relay Nodes (Gateways)
   function renderGateways() {
     const grid = $('gateways-grid');
@@ -821,25 +888,65 @@
         ? '<span class="badge badge-online"><i class="legend-dot online"></i>在线</span>'
         : '<span class="badge badge-offline"><i class="legend-dot offline"></i>离线</span>';
       const m = g.metrics;
-      const metricsHtml = m ? `
-        <div class="entity-metrics">
-          <div class="em-item">
-            <span>CPU</span>
-            <strong>${m.cpuPercent}%</strong>
+      const osLabel = shortenOs(m?.os || m?.platform || '');
+      const hasNet = m && m.net && (m.net.rxBytes !== undefined || m.net.txBytes !== undefined);
+      const hasFwdSpd = (g.speedIn || 0) > 0 || (g.speedOut || 0) > 0;
+      const hasNetSpd = hasNet && ((m.net.rxSpeed || 0) > 0 || (m.net.txSpeed || 0) > 0);
+      const swapNote = m?.mem?.swapTotal > 0 ? ` · Swap ${formatBytes(m.mem.swapUsed)}` : '';
+
+      const specsHtml = m ? `
+        <div class="probe-specs">
+          ${osLabel ? `<span class="spec-pill">${esc(osLabel)}</span>` : ''}
+          ${m.cpus ? `<span class="spec-pill">${m.cpus} vCPU</span>` : ''}
+          ${m.arch ? `<span class="spec-pill mono">${esc(m.arch)}</span>` : ''}
+          ${m.uptimeSec ? `<span class="spec-pill">运行 ${formatUptimeShort(m.uptimeSec)}</span>` : ''}
+          ${g.agentVersion ? `<span class="spec-pill mono">v${esc(g.agentVersion)}</span>` : ''}
+        </div>
+      ` : '';
+
+      const gaugesHtml = m ? `
+        <div class="probe-gauges">
+          <div class="probe-gauge">
+            <div class="probe-gauge-top"><span>CPU</span><strong>${m.cpuPercent}%</strong></div>
             <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
+            <div class="probe-gauge-sub" title="系统负载 1/5/15m">负载 ${(m.loadAvg || []).join(' / ') || '-'}</div>
           </div>
-          <div class="em-item">
-            <span>内存</span>
-            <strong>${m.mem.percent}%</strong>
+          <div class="probe-gauge">
+            <div class="probe-gauge-top"><span>内存</span><strong>${m.mem.percent}%</strong></div>
             <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
+            <div class="probe-gauge-sub" title="${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}${swapNote}">${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}</div>
           </div>
-          <div class="em-item">
-            <span>磁盘</span>
-            <strong>${m.disk.percent}%</strong>
+          <div class="probe-gauge">
+            <div class="probe-gauge-top"><span>磁盘</span><strong>${m.disk.percent}%</strong></div>
             <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
+            <div class="probe-gauge-sub" title="${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}">${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}</div>
           </div>
         </div>
-      ` : '<div class="entity-note"><span>等待 Agent 建立反向连接</span></div>';
+      ` : '<div class="entity-note"><span>等待 Agent 建立反向连接上报系统指标...</span></div>';
+
+      const telemetryHtml = `
+        <div class="probe-telemetry">
+          <div class="pt-cell">
+            <div class="pt-label"><span>网卡流量</span><span>${hasNet ? (hasNetSpd ? '实时' : '空闲') : '待升级 Agent'}</span></div>
+            ${hasNet ? `
+              <div class="pt-value ${hasNetSpd ? 'accent' : 'muted'}"><span class="pt-dot-down">↓</span>${formatSpeed(m.net.rxSpeed || 0)} · <span class="pt-dot-up">↑</span>${formatSpeed(m.net.txSpeed || 0)}</div>
+              <div class="pt-sub">累计 ↓${formatBytes(m.net.rxBytes)} · ↑${formatBytes(m.net.txBytes)}</div>
+            ` : `
+              <div class="pt-value muted">累计 ↓${formatBytes(g.bytesIn)} · ↑${formatBytes(g.bytesOut)}</div>
+              <div class="pt-sub">重新执行接入命令启用网卡探针</div>
+            `}
+          </div>
+          <div class="pt-cell">
+            <div class="pt-label"><span>中继转发</span><span>${g.activeRuleCount}/${g.ruleCount} 规则 · ${g.activeConnections} 连接</span></div>
+            <div class="pt-value ${hasFwdSpd ? 'accent' : 'muted'}"><span class="pt-dot-down">↓</span>${formatSpeed(g.speedIn || 0)} · <span class="pt-dot-up">↑</span>${formatSpeed(g.speedOut || 0)}</div>
+            <div class="pt-sub">转发 ↓${formatBytes(g.bytesIn)} · ↑${formatBytes(g.bytesOut)} · 主机 ${g.nodeCount}</div>
+          </div>
+        </div>
+      `;
+
+      const subParts = [esc(g.publicHost || '未上报公网地址')];
+      if (g.localIp) subParts.push(`内网 ${esc(g.localIp)}`);
+      if (!online && g.lastSeenAt) subParts.push(`离线前 ${formatRelTime(g.lastSeenAt)}`);
 
       return `
         <div class="entity-card">
@@ -851,7 +958,7 @@
                   <span class="entity-name">${esc(g.name)}</span>
                   ${statusBadge}
                 </div>
-                <div class="entity-sub">${esc(g.publicHost || '未上报公网地址')}</div>
+                <div class="entity-sub">${subParts.join(' · ')}</div>
               </div>
             </div>
             <div class="row-actions">
@@ -859,11 +966,9 @@
               <button class="icon-btn danger" title="删除" data-action="gw-delete" data-id="${g.id}">${ICONS.trash}</button>
             </div>
           </div>
-          ${metricsHtml}
-          <div class="entity-meta tabular">
-            主机 ${g.nodeCount} · 规则 ${g.activeRuleCount}/${g.ruleCount} · 连接 ${g.activeConnections} · ↓ ${formatBytes(g.bytesIn)} ↑ ${formatBytes(g.bytesOut)}
-            <div class="speed-line ${(g.speedIn > 0 || g.speedOut > 0) ? '' : 'idle'}">实时 ↓ ${formatSpeed(g.speedIn || 0)} · ↑ ${formatSpeed(g.speedOut || 0)}</div>
-          </div>
+          ${specsHtml}
+          ${gaugesHtml}
+          ${telemetryHtml}
           <div class="entity-foot">
             <button class="btn btn-secondary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加主机</button>
             <button class="btn btn-ghost btn-xs" data-action="gw-view-nodes" data-id="${g.id}">主机</button>
@@ -895,13 +1000,13 @@
   function renderNodeCardHtml(n) {
     const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
     const gwHost = gatewayPublicHost(n.gatewayId);
+    const rs = getHostRuleSummary(n);
+    const hasFwdSpd = rs.speedIn > 0 || rs.speedOut > 0;
 
     if (isWin) {
       const targetPort = Number(n.sshPort || 3389);
-      const rdpRule = state.rules.find((r) => (
-        Number(r.nodeId) === Number(n.id) ||
-        (Number(r.gatewayId) === Number(n.gatewayId) && String(r.targetHost || '').trim() === String(n.host || '').trim())
-      ) && Number(r.targetPort) === targetPort);
+      const rdpRule = rs.matched.find((r) => Number(r.targetPort) === targetPort);
+      const rdpOnline = rdpRule && rdpRule.status === 'running';
       return `
         <div class="entity-card">
           <div class="entity-head">
@@ -911,8 +1016,11 @@
                 <div class="entity-title-row">
                   <span class="entity-name">${esc(n.name)}</span>
                   <span class="badge badge-rdp">RDP :${n.sshPort}</span>
+                  ${rdpRule
+                    ? `<span class="badge ${rdpOnline ? 'badge-online' : 'badge-warn'}"><i class="legend-dot ${rdpOnline ? 'online' : 'warn'}"></i>${rdpOnline ? '已转发' : (rdpRule.status === 'quota_exceeded' ? '超额暂停' : '已停用')}</span>`
+                    : '<span class="badge">未转发</span>'}
                 </div>
-                <div class="entity-sub">${esc(n.host)}</div>
+                <div class="entity-sub">${esc(n.host)} · Windows 远程桌面</div>
               </div>
             </div>
             <div class="row-actions">
@@ -920,13 +1028,24 @@
               <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
             </div>
           </div>
-          <div class="entity-note">
-            <span>${rdpRule ? `转发入口 <code class="mono">${esc(gwHost)}:${rdpRule.listenPort}</code>` : '未创建 RDP 转发'}</span>
-            <span class="muted-inline">${n.ruleCount} 条规则</span>
+          <div class="probe-telemetry">
+            <div class="pt-cell">
+              <div class="pt-label"><span>RDP 入口</span><span>${rdpRule ? (rdpRule.protocol === 'both' ? 'TCP+UDP' : rdpRule.protocol.toUpperCase()) : '未配置'}</span></div>
+              ${rdpRule
+                ? `<div class="pt-value">${esc(gwHost)}:${rdpRule.listenPort}</div><div class="pt-sub">目标 ${esc(rdpRule.targetHost)}:${rdpRule.targetPort}</div>`
+                : '<div class="pt-value muted">未创建 RDP 转发</div><div class="pt-sub">点击下方一键创建</div>'}
+            </div>
+            <div class="pt-cell">
+              <div class="pt-label"><span>转发流量</span><span>${rs.runningCount}/${rs.count} 规则 · ${rs.activeConns} 连接</span></div>
+              <div class="pt-value ${hasFwdSpd ? 'accent' : 'muted'}"><span class="pt-dot-down">↓</span>${formatSpeed(rs.speedIn)} · <span class="pt-dot-up">↑</span>${formatSpeed(rs.speedOut)}</div>
+              <div class="pt-sub">累计 ↓${formatBytes(rs.bytesIn)} · ↑${formatBytes(rs.bytesOut)}</div>
+            </div>
           </div>
           <div class="entity-foot">
             <button class="btn btn-accent btn-xs" data-action="node-quick-rdp" data-id="${n.id}">${rdpRule ? '复制 RDP' : '创建 RDP 转发'}</button>
             <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
+            <span class="spacer"></span>
+            <span class="probe-foot-meta tabular">${rs.count} 条规则</span>
           </div>
         </div>
       `;
@@ -934,25 +1053,60 @@
 
     const statusDot = n.status === 'online' ? 'online' : (n.status === 'offline' ? 'offline' : 'warn');
     const m = n.metrics;
-    const metricsHtml = m ? `
-      <div class="entity-metrics">
-        <div class="em-item">
-          <span>CPU</span>
-          <strong>${m.cpuPercent}%</strong>
-          <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
-        </div>
-        <div class="em-item">
-          <span>内存</span>
-          <strong>${m.mem.percent}%</strong>
-          <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
-        </div>
-        <div class="em-item">
-          <span>磁盘</span>
-          <strong>${m.disk.percent}%</strong>
-          <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
-        </div>
+    const osLabel = shortenOs(m?.os || '');
+    const hasNet = m && m.net && (m.net.rxBytes !== undefined || m.net.txBytes !== undefined);
+    const hasNetSpd = hasNet && ((m.net.rxSpeed || 0) > 0 || (m.net.txSpeed || 0) > 0);
+    const latCls = latencyClass(m?.latencyMs);
+
+    const specsHtml = m ? `
+      <div class="probe-specs">
+        ${osLabel ? `<span class="spec-pill">${esc(osLabel)}</span>` : ''}
+        ${m.cpus ? `<span class="spec-pill">${m.cpus} vCPU</span>` : ''}
+        ${m.arch ? `<span class="spec-pill mono">${esc(m.arch)}</span>` : ''}
+        ${m.uptimeSec ? `<span class="spec-pill">运行 ${formatUptimeShort(m.uptimeSec)}</span>` : ''}
+        ${m.latencyMs ? `<span class="spec-pill ${latCls} mono">${m.latencyMs}ms</span>` : ''}
       </div>
     ` : '';
+
+    const gaugesHtml = m ? `
+      <div class="probe-gauges">
+        <div class="probe-gauge">
+          <div class="probe-gauge-top"><span>CPU</span><strong>${m.cpuPercent}%</strong></div>
+          <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
+          <div class="probe-gauge-sub" title="负载 1/5/15m">负载 ${(m.loadAvg || []).join(' / ') || '-'}</div>
+        </div>
+        <div class="probe-gauge">
+          <div class="probe-gauge-top"><span>内存</span><strong>${m.mem.percent}%</strong></div>
+          <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
+          <div class="probe-gauge-sub" title="${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}">${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}</div>
+        </div>
+        <div class="probe-gauge">
+          <div class="probe-gauge-top"><span>磁盘</span><strong>${m.disk.percent}%</strong></div>
+          <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
+          <div class="probe-gauge-sub" title="${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}">${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}</div>
+        </div>
+      </div>
+    ` : '<div class="entity-note"><span>尚未采集探针数据，点击右上角刷新按钮检测</span></div>';
+
+    const telemetryHtml = `
+      <div class="probe-telemetry">
+        <div class="pt-cell">
+          <div class="pt-label"><span>系统流量</span><span>${m?.tcpConns ? `TCP ${m.tcpConns}` : (hasNet ? '网卡统计' : '待检测')}</span></div>
+          ${hasNet ? (
+            (m.net.rxSpeed !== undefined || m.net.txSpeed !== undefined)
+              ? `<div class="pt-value ${hasNetSpd ? 'accent' : 'muted'}"><span class="pt-dot-down">↓</span>${formatSpeed(m.net.rxSpeed || 0)} · <span class="pt-dot-up">↑</span>${formatSpeed(m.net.txSpeed || 0)}</div>
+                 <div class="pt-sub">累计 ↓${formatBytes(m.net.rxBytes)} · ↑${formatBytes(m.net.txBytes)}</div>`
+              : `<div class="pt-value"><span class="pt-dot-down">↓</span>${formatBytes(m.net.rxBytes)} · <span class="pt-dot-up">↑</span>${formatBytes(m.net.txBytes)}</div>
+                 <div class="pt-sub">自开机起总流量</div>`
+          ) : '<div class="pt-value muted">等待检测</div><div class="pt-sub">点击刷新采集系统流量</div>'}
+        </div>
+        <div class="pt-cell">
+          <div class="pt-label"><span>转发状态</span><span>${rs.runningCount}/${rs.count} 规则 · ${rs.activeConns} 连接</span></div>
+          <div class="pt-value ${hasFwdSpd ? 'accent' : 'muted'}"><span class="pt-dot-down">↓</span>${formatSpeed(rs.speedIn)} · <span class="pt-dot-up">↑</span>${formatSpeed(rs.speedOut)}</div>
+          <div class="pt-sub">转发 ↓${formatBytes(rs.bytesIn)} · ↑${formatBytes(rs.bytesOut)}</div>
+        </div>
+      </div>
+    `;
 
     return `
       <div class="entity-card">
@@ -965,24 +1119,26 @@
                 <span class="badge badge-ssh">SSH :${n.sshPort}</span>
                 <span class="status-dot ${statusDot}" title="${n.status === 'online' ? '在线' : (n.status === 'offline' ? '离线' : '未检测')}"></span>
               </div>
-              <div class="entity-sub">${esc(n.username)}@${esc(n.host)}</div>
+              <div class="entity-sub">${esc(n.username)}@${esc(n.host)}${m?.hostname && m.hostname !== n.name ? ` · ${esc(m.hostname)}` : ''}</div>
             </div>
           </div>
           <div class="row-actions">
-            <button class="icon-btn" title="检测状态" data-action="node-check" data-id="${n.id}">${ICONS.restart}</button>
+            <button class="icon-btn" title="检测探针状态" data-action="node-check" data-id="${n.id}">${ICONS.restart}</button>
             <button class="icon-btn" title="编辑" data-action="node-edit" data-id="${n.id}">${ICONS.edit}</button>
             <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
           </div>
         </div>
         ${n.lastError && n.status === 'offline' ? `<div class="entity-error">${esc(n.lastError)}</div>` : ''}
-        ${metricsHtml}
+        ${specsHtml}
+        ${gaugesHtml}
+        ${telemetryHtml}
         <div class="entity-foot">
           <button class="btn btn-primary btn-xs" data-action="node-ssh" data-id="${n.id}">终端</button>
           <button class="btn btn-secondary btn-xs" data-action="node-scan" data-id="${n.id}">扫描端口</button>
           <button class="btn btn-ghost btn-xs" data-action="node-quick-ssh" data-id="${n.id}">转发 SSH</button>
           <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
           <span class="spacer"></span>
-          <span class="muted-inline tabular">${n.ruleCount} 规则</span>
+          <span class="probe-foot-meta tabular" title="${n.lastCheckedAt ? new Date(n.lastCheckedAt).toLocaleString() : ''}">${formatRelTime(n.lastCheckedAt)}</span>
         </div>
       </div>
     `;

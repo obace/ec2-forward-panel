@@ -175,12 +175,14 @@ echo "===ARCH==="; uname -m 2>/dev/null
 echo "===CPUS==="; nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 1
 echo "===UPTIME==="; awk "{print int(\\$1)}" /proc/uptime 2>/dev/null || echo 0
 echo "===LOAD==="; awk "{print \\$1, \\$2, \\$3}" /proc/loadavg 2>/dev/null || echo "0 0 0"
-echo "===MEM==="; awk "/^MemTotal:/{t=\\$2} /^MemAvailable:/{a=\\$2} /^MemFree:/{f=\\$2} END{if(a==0)a=f; print t*1024, (t-a)*1024, a*1024}" /proc/meminfo 2>/dev/null
+echo "===MEM==="; awk "/^MemTotal:/{t=\\$2} /^MemAvailable:/{a=\\$2} /^MemFree:/{f=\\$2} /^SwapTotal:/{st=\\$2} /^SwapFree:/{sf=\\$2} END{if(a==0)a=f; print t*1024, (t-a)*1024, a*1024, st*1024, (st-sf)*1024}" /proc/meminfo 2>/dev/null
 echo "===DISK==="; df -B1 / 2>/dev/null | awk "NR==2{print \\$2, \\$3, \\$4}"
 echo "===CPU_STAT_1==="; head -n1 /proc/stat 2>/dev/null
-sleep 0.25
+echo "===NET_1==="; awk "NR>2 && \\$1 !~ /^(lo|docker|br-|veth|virbr|tun|tap)/{rx+=\\$2; tx+=\\$10} END{print rx+0, tx+0}" /proc/net/dev 2>/dev/null
+sleep 0.3
 echo "===CPU_STAT_2==="; head -n1 /proc/stat 2>/dev/null
-echo "===NET==="; awk "NR>2 && \\$1 !~ /lo:/{rx+=\\$2; tx+=\\$10} END{print rx+0, tx+0}" /proc/net/dev 2>/dev/null
+echo "===NET_2==="; awk "NR>2 && \\$1 !~ /^(lo|docker|br-|veth|virbr|tun|tap)/{rx+=\\$2; tx+=\\$10} END{print rx+0, tx+0}" /proc/net/dev 2>/dev/null
+echo "===SOCKS==="; awk "NR>1{c++} END{print c+0}" /proc/net/tcp /proc/net/tcp6 2>/dev/null || echo 0
 '`;
     const { stdout } = await execCommand(conn, cmd, 12000);
     const sections = parseSections(stdout);
@@ -204,6 +206,8 @@ echo "===NET==="; awk "NR>2 && \\$1 !~ /lo:/{rx+=\\$2; tx+=\\$10} END{print rx+0
     const memTotal = memParts[0] || 0;
     const memUsed = memParts[1] || 0;
     const memAvail = memParts[2] || 0;
+    const swapTotal = memParts[3] || 0;
+    const swapUsed = memParts[4] || 0;
     const memPercent = memTotal > 0 ? Math.round((memUsed / memTotal) * 1000) / 10 : 0;
 
     const diskParts = (sections.DISK || '').trim().split(/\s+/).map(Number);
@@ -212,7 +216,13 @@ echo "===NET==="; awk "NR>2 && \\$1 !~ /lo:/{rx+=\\$2; tx+=\\$10} END{print rx+0
     const diskAvail = diskParts[2] || 0;
     const diskPercent = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 1000) / 10 : 0;
 
-    const netParts = (sections.NET || '').trim().split(/\s+/).map(Number);
+    const net1 = (sections.NET_1 || '0 0').trim().split(/\s+/).map(Number);
+    const net2 = (sections.NET_2 || '0 0').trim().split(/\s+/).map(Number);
+    const rxBytes = net2[0] || net1[0] || 0;
+    const txBytes = net2[1] || net1[1] || 0;
+    const rxSpeed = net2[0] >= net1[0] ? Math.round((net2[0] - net1[0]) / 0.3) : 0;
+    const txSpeed = net2[1] >= net1[1] ? Math.round((net2[1] - net1[1]) / 0.3) : 0;
+    const tcpConns = Number((sections.SOCKS || '0').trim()) || 0;
     const loadAvg = (sections.LOAD || '0 0 0').trim().split(/\s+/).map((n) => Math.round((Number(n) || 0) * 100) / 100);
 
     return {
@@ -225,9 +235,10 @@ echo "===NET==="; awk "NR>2 && \\$1 !~ /lo:/{rx+=\\$2; tx+=\\$10} END{print rx+0
       uptimeSec: Number((sections.UPTIME || '0').trim()) || 0,
       cpuPercent: Math.max(0, Math.min(100, cpuPercent)),
       loadAvg,
-      mem: { total: memTotal, used: memUsed, free: memAvail, percent: memPercent },
+      mem: { total: memTotal, used: memUsed, free: memAvail, percent: memPercent, swapTotal, swapUsed },
       disk: { total: diskTotal, used: diskUsed, free: diskAvail, percent: diskPercent },
-      net: { rxBytes: netParts[0] || 0, txBytes: netParts[1] || 0 },
+      net: { rxBytes, txBytes, rxSpeed, txSpeed },
+      tcpConns,
       checkedAt: Date.now(),
     };
   } finally {
