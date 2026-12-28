@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=13" />
   <link rel="manifest" href="/site.webmanifest?v=13" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=20" />
+  <link rel="stylesheet" href="/styles.css?v=21" />
 </head>
 <body>
   <!-- Enterprise Split Login -->
@@ -384,7 +384,16 @@
 
           <div class="panel-card table-card">
             <div class="table-wrap">
-              <table class="data-table">
+              <table class="data-table rules-table">
+                <colgroup>
+                  <col class="col-rule-name" />
+                  <col class="col-rule-proto" />
+                  <col class="col-rule-route" />
+                  <col class="col-rule-status" />
+                  <col class="col-rule-traffic" />
+                  <col class="col-rule-enable" />
+                  <col class="col-rule-actions" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>规则</th>
@@ -1163,6 +1172,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=21"></script>
 </body>
 </html>
