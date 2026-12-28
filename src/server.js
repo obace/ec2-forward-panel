@@ -2,16 +2,20 @@
 
 const http = require('node:http');
 const path = require('node:path');
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const { HOST, PORT, ROOT_DIR } = require('./config');
 const { initDb, getDb, logAudit } = require('./services/db');
 const { getSessionFromRequest, getClientIp } = require('./services/auth');
 const forwarder = require('./services/forwarder');
+const agentHub = require('./services/agentHub');
 const { getHostMetrics } = require('./services/hostInfo');
 const { attachWebSSH } = require('./services/ssh');
 
 const authRoutes = require('./routes/auth');
+const gatewayRoutes = require('./routes/gateways');
 const nodeRoutes = require('./routes/nodes');
 const ruleRoutes = require('./routes/rules');
 const credentialRoutes = require('./routes/credentials');
@@ -23,7 +27,6 @@ initDb();
 const app = express();
 app.disable('x-powered-by');
 
-// Basic security headers
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -51,10 +54,49 @@ app.use('/api', (req, res, next) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, time: Date.now() });
+  res.json({ ok: true, time: Date.now(), role: 'master' });
+});
+
+// Public installer script for Relay Agents (contains no secrets)
+app.get('/agent-install.sh', (req, res) => {
+  const scriptPath = path.join(ROOT_DIR, 'agent-install.sh');
+  if (!fs.existsSync(scriptPath)) {
+    return res.status(404).send('agent-install.sh not found');
+  }
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.sendFile(scriptPath);
+});
+
+// Token-authenticated lightweight Agent bundle download directly from Master
+app.get('/api/agent/bundle.tar.gz', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const gw = agentHub.authenticateToken(bearer);
+  if (!gw) {
+    return res.status(401).json({ error: '无效的 Agent Token' });
+  }
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', 'attachment; filename="relaygate-agent.tar.gz"');
+  const tar = spawn('tar', [
+    '-czf', '-',
+    '-C', ROOT_DIR,
+    'package.json',
+    'src/agent.js',
+    'src/services/forwardCore.js',
+    'src/services/hostInfo.js',
+    'src/services/ssh.js',
+    'src/services/crypto.js',
+    'src/config.js',
+  ]);
+  tar.stdout.pipe(res);
+  tar.stderr.on('data', (d) => console.error('tar agent bundle stderr:', d.toString()));
+  tar.on('error', () => {
+    if (!res.headersSent) res.status(500).end();
+  });
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/gateways', gatewayRoutes);
 app.use('/api/nodes', nodeRoutes);
 app.use('/api/rules', ruleRoutes);
 app.use('/api/credentials', credentialRoutes);
@@ -83,8 +125,28 @@ app.use((err, req, res, next) => {
 const server = http.createServer(app);
 const liveWss = new WebSocketServer({ noServer: true });
 const sshWss = new WebSocketServer({ noServer: true });
+const agentWss = new WebSocketServer({ noServer: true });
 
 server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+  // Machine-to-machine outbound Agent reverse tunnel (authenticated via Bearer token)
+  if (url.pathname === '/ws/agent') {
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : (url.searchParams.get('token') || '');
+    const gw = agentHub.authenticateToken(bearer);
+    if (!gw) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    agentWss.handleUpgrade(req, socket, head, (ws) => {
+      agentWss.emit('connection', ws, req, gw);
+    });
+    return;
+  }
+
+  // Browser WebSockets: enforce same-origin & session cookie
   const origin = req.headers.origin;
   if (origin) {
     try {
@@ -106,8 +168,6 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
   if (url.pathname === '/ws/live') {
     liveWss.handleUpgrade(req, socket, head, (ws) => {
@@ -131,30 +191,46 @@ server.on('upgrade', (req, socket, head) => {
   socket.destroy();
 });
 
-function buildLiveSnapshot() {
+agentWss.on('connection', (ws, req, gw) => {
+  const ip = getClientIp(req);
+  console.log(`转发机 Agent 已上线: ${gw.name} (#${gw.id}) from ${ip}`);
+  logAudit('gateway.online', { target: gw.name, ip, username: 'agent' });
+  agentHub.handleConnection(ws, gw, ip);
+});
+
+async function buildLiveSnapshot() {
   const rules = getDb().prepare('SELECT * FROM rules ORDER BY id DESC').all();
   const nodeMap = ruleRoutes.getNodeMap();
+  const gwMap = ruleRoutes.getGatewayMap();
+  const gateways = await gatewayRoutes.listSerializedGateways();
   return {
     type: 'snapshot',
     time: Date.now(),
     host: getHostMetrics(),
-    forwardSummary: forwarder.getTotalStats(),
-    exposedPorts: forwarder.getExposedPortsSummary(),
-    rules: rules.map((r) => ruleRoutes.serializeRule(r, nodeMap)),
+    gateways,
+    gatewaysSummary: {
+      total: gateways.length,
+      online: gateways.filter((g) => g.status === 'online').length,
+      offline: gateways.filter((g) => g.status !== 'online').length,
+    },
+    forwardSummary: agentHub.getTotalStats(),
+    exposedPorts: agentHub.getExposedPortsSummary(),
+    rules: rules.map((r) => ruleRoutes.serializeRule(r, nodeMap, gwMap)),
   };
 }
 
-liveWss.on('connection', (ws) => {
+liveWss.on('connection', async (ws) => {
   try {
-    ws.send(JSON.stringify(buildLiveSnapshot()));
+    const snap = await buildLiveSnapshot();
+    if (ws.readyState === 1) ws.send(JSON.stringify(snap));
   } catch (_) {}
 });
 
-const broadcastTimer = setInterval(() => {
+const broadcastTimer = setInterval(async () => {
   if (liveWss.clients.size === 0) return;
   let payload;
   try {
-    payload = JSON.stringify(buildLiveSnapshot());
+    payload = JSON.stringify(await buildLiveSnapshot());
   } catch (_) {
     return;
   }
@@ -167,26 +243,34 @@ const broadcastTimer = setInterval(() => {
 broadcastTimer.unref();
 
 sshWss.on('connection', (ws, req, session, nodeId, cols, rows) => {
-  const node = getDb().prepare('SELECT * FROM nodes WHERE id = ?').get(nodeId);
+  const db = getDb();
+  const node = db.prepare('SELECT * FROM nodes WHERE id = ?').get(nodeId);
   if (!node) {
     ws.send(JSON.stringify({ type: 'error', message: '节点不存在' }));
     ws.close(1008, 'Node not found');
     return;
   }
+  const gw = db.prepare('SELECT * FROM gateways WHERE id = ?').get(Number(node.gateway_id || 1));
 
   logAudit('ssh.open', {
     target: `${node.name} (${node.username}@${node.host}:${node.ssh_port})`,
+    detail: gw && !gw.is_local ? `经由转发机「${gw.name}」` : 'Master 本机直连',
     ip: getClientIp(req),
     username: session.username,
   });
 
-  attachWebSSH(ws, node, { cols, rows });
+  if (gw && !gw.is_local) {
+    agentHub.openRemoteSSH(ws, gw.id, node, { cols, rows });
+  } else {
+    attachWebSSH(ws, node, { cols, rows });
+  }
 });
 
 forwarder.startEngine();
+agentHub.start();
 
 server.listen(PORT, HOST, () => {
-  console.log(`EC2 端口转发管理面板已启动: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`RelayGate 总控面板 (Master) 已启动: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
 });
 
 let shuttingDown = false;
@@ -201,10 +285,9 @@ async function shutdown(signal) {
   for (const ws of sshWss.clients) {
     try { ws.close(); } catch (_) {}
   }
+  agentHub.stop();
   await forwarder.stopEngine();
-  server.close(() => {
-    process.exit(0);
-  });
+  server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }
 

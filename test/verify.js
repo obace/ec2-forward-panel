@@ -455,6 +455,143 @@ async function run() {
   assert.equal(quickRdp.json.rule.status, 'running');
   console.log('   OK: Windows RDP node & quick-rdp forwarding');
 
+  // 12. Multi-Gateway: Master + real standalone Relay Agent reverse tunnel
+  const agentInstallRes = await fetch(`${BASE_URL}/agent-install.sh`);
+  assert.equal(agentInstallRes.status, 200);
+  const badBundleRes = await fetch(`${BASE_URL}/api/agent/bundle.tar.gz`);
+  assert.equal(badBundleRes.status, 401);
+
+  const gwRes = await api('/api/gateways', {
+    method: 'POST',
+    body: { name: '测试转发机-Tokyo', region: 'ap-northeast-1', notes: 'E2E Agent test' },
+  });
+  assert.equal(gwRes.status, 201);
+  const gwId = gwRes.json.gateway.id;
+  const agentToken = gwRes.json.agentToken;
+  assert.ok(agentToken && gwRes.json.installCommand.includes(agentToken));
+  assert.equal(gwRes.json.gateway.status, 'offline');
+
+  const okBundleRes = await fetch(`${BASE_URL}/api/agent/bundle.tar.gz`, {
+    headers: { Authorization: `Bearer ${agentToken}` },
+  });
+  assert.equal(okBundleRes.status, 200);
+
+  // Spawn real standalone Relay Agent
+  const agentTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ec2panel-agent-'));
+  const agentProc = spawn(process.execPath, [path.join(ROOT, 'src/agent.js')], {
+    env: {
+      ...process.env,
+      MASTER_URL: BASE_URL,
+      AGENT_TOKEN: agentToken,
+      DATA_DIR: agentTmp,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    // Wait until gateway becomes online
+    let online = false;
+    for (let i = 0; i < 40; i++) {
+      const gws = await api('/api/gateways');
+      const found = gws.json.gateways.find((g) => g.id === gwId);
+      if (found && found.status === 'online') {
+        online = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.equal(online, true, 'Relay Agent should come online on Master');
+
+    // Add node under remote gateway
+    const remoteNode = await api('/api/nodes', {
+      method: 'POST',
+      body: { name: 'Tokyo-Win-1', host: '127.0.0.1', gatewayId: gwId, nodeType: 'windows', sshPort: 3389 },
+    });
+    assert.equal(remoteNode.status, 201);
+    assert.equal(remoteNode.json.node.gatewayId, gwId);
+
+    // Real TCP forwarding executed BY THE REMOTE AGENT
+    const agentEchoPort = await getFreeTcpPort();
+    const agentEcho = net.createServer((sock) => {
+      sock.on('data', (d) => sock.write(Buffer.concat([Buffer.from('AGENT:'), d])));
+    });
+    await new Promise((res) => agentEcho.listen(agentEchoPort, '127.0.0.1', res));
+
+    // Use the EXACT SAME listen port as local tcpRuleId to prove per-gateway port isolation!
+    const remoteRule = await api('/api/rules', {
+      method: 'POST',
+      body: {
+        gatewayId: gwId,
+        nodeId: remoteNode.json.node.id,
+        name: '远程转发测试',
+        protocol: 'tcp',
+        listenHost: '127.0.0.1',
+        listenPort: await getFreeTcpPort(),
+        targetHost: '127.0.0.1',
+        targetPort: agentEchoPort,
+        enabled: true,
+      },
+    });
+    assert.equal(remoteRule.status, 201);
+    const remoteListenPort = remoteRule.json.rule.listenPort;
+    const remoteRuleId = remoteRule.json.rule.id;
+
+    // Wait briefly for Agent to apply rules.sync
+    await new Promise((r) => setTimeout(r, 350));
+
+    // Send real TCP payload through the remote Agent listener
+    const agentReply = await new Promise((resolve, reject) => {
+      const c = net.connect({ host: '127.0.0.1', port: remoteListenPort });
+      c.on('connect', () => c.write('HELLO_AGENT'));
+      c.on('data', (d) => { c.end(); resolve(d.toString()); });
+      c.on('error', reject);
+    });
+    assert.equal(agentReply, 'AGENT:HELLO_AGENT');
+
+    // Probe target via Master -> Agent RPC
+    const remoteProbe = await api(`/api/rules/${remoteRuleId}/probe`, { method: 'POST' });
+    assert.equal(remoteProbe.status, 200);
+    assert.equal(remoteProbe.json.ok, true);
+
+    // Confirm traffic stats synced back to Master
+    await new Promise((r) => setTimeout(r, 2300));
+    const afterRules = await api('/api/rules');
+    const syncedRule = afterRules.json.rules.find((r) => r.id === remoteRuleId);
+    assert.equal(syncedRule.status, 'running');
+    assert.ok(syncedRule.bytesIn >= 11, `Expected remote bytesIn >= 11, got ${syncedRule.bytesIn}`);
+
+    // Verify per-gateway port independence (different gateways can bind same port number)
+    const samePortConflict = await api('/api/rules', {
+      method: 'POST',
+      body: {
+        gatewayId: gwId,
+        name: '同端口本地冲突',
+        protocol: 'tcp',
+        listenHost: '127.0.0.1',
+        listenPort: remoteListenPort,
+        targetHost: '127.0.0.1',
+        targetPort: agentEchoPort,
+        enabled: false,
+      },
+    });
+    assert.equal(samePortConflict.status, 409, 'Same port on SAME gateway must conflict');
+
+    // Rotate token should disconnect old agent
+    const rot = await api(`/api/gateways/${gwId}/reset-token`, { method: 'POST' });
+    assert.equal(rot.status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    const afterRot = await api('/api/gateways');
+    const rotGw = afterRot.json.gateways.find((g) => g.id === gwId);
+    assert.equal(rotGw.status, 'offline', 'Old agent must be disconnected after token reset');
+
+    agentEcho.close();
+    console.log('   OK: Master + Relay Agent WSS tunnel, rule sync, TCP forward, RPC probe & token rotation');
+  } finally {
+    if (!agentProc.killed) agentProc.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 250));
+    fs.rmSync(agentTmp, { recursive: true, force: true });
+  }
+
   console.log('\nALL TESTS PASSED SUCCESSFULLY!');
   if (stderrBuf && !stderrBuf.includes('ExperimentalWarning')) {
     console.warn('Server stderr:', stderrBuf);

@@ -7,14 +7,17 @@
     user: null,
     activeTab: 'overview',
     publicHost: '',
+    masterUrl: '',
     panelPort: 8899,
     settings: {},
     host: null,
+    gateways: [],
+    gatewaysSummary: { total: 0, online: 0, offline: 0 },
     nodes: [],
     rules: [],
     credentials: [],
     scripts: [],
-    exposedPorts: { tcp: [], udp: [] },
+    exposedPorts: { tcp: [], udp: [], byGateway: [] },
     forwardSummary: { totalRules: 0, activeRules: 0, errorRules: 0, activeConnections: 0, totalBytesIn: 0, totalBytesOut: 0, totalConnections: 0 },
     liveWs: null,
     sshWs: null,
@@ -31,12 +34,13 @@
   };
 
   const TAB_META = {
-    overview: ['概览总览', '公网入口机运行状态、实时拓扑与内网转发汇总'],
-    nodes: ['内网节点', '管理纯内网 EC2 实例、状态监控、端口扫描与 Web SSH'],
-    rules: ['端口转发', '内置 TCP/UDP 实时转发引擎，修改即刻生效'],
-    credentials: ['凭据库', '加密保存可复用的 root 密码 / PEM 私钥，添加机器自动填充'],
+    overview: ['概览总览', '总控面板 · 多转发机实时拓扑与全网转发汇总'],
+    gateways: ['转发机', '管理公网入口网关（Relay Agent），每台转发机独立下挂内网节点'],
+    nodes: ['内网节点', '按转发机统一管理 Linux (:22) / Windows (:3389) 内网实例'],
+    rules: ['端口转发', '各转发机独立 TCP/UDP 转发引擎，同端口跨机互不冲突'],
+    credentials: ['凭据库', '加密保存可复用的 root 密码 / PEM 私钥，全局节点一键复用'],
     scripts: ['快捷脚本', '管理 FinalShell 风格内置与自定义 Web SSH 快捷命令'],
-    logs: ['操作日志', '登录、节点变更、端口转发与终端访问记录'],
+    logs: ['操作日志', '登录、转发机上线、节点变更、端口转发与终端访问记录'],
     settings: ['系统设置', '面板地址、端口范围、账号安全与会话管理'],
   };
 
@@ -46,6 +50,11 @@
     'auth.logout': '退出登录',
     'auth.password_updated': '修改账号密码',
     'auth.revoke_other_sessions': '注销其他会话',
+    'gateway.create': '添加转发机',
+    'gateway.update': '更新转发机',
+    'gateway.delete': '删除转发机',
+    'gateway.reset_token': '重置配对 Token',
+    'gateway.online': '转发机上线',
     'node.create': '添加节点',
     'node.update': '更新节点',
     'node.delete': '删除节点',
@@ -84,6 +93,7 @@
     winLogo: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5l7.5-1.1v7.2H3V5.5zm0 13l7.5 1.1v-7.1H3v6zm8.4 1.2L21 21v-8.5h-9.6v7.2zm0-15.4v7.3H21V3l-9.6 1.3z"/></svg>',
     linuxLogo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
     rdp: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+    key: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>',
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
     eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
   };
@@ -99,7 +109,7 @@
       .replace(/'/g, '&#39;');
   }
 
-  function truncate(str, maxLen = 18) {
+  function truncate(str, maxLen = 16) {
     const s = String(str ?? '');
     return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
   }
@@ -234,10 +244,8 @@
     document.querySelectorAll('input[type="password"]').forEach((inp) => {
       if (inp.dataset.pwEnhanced === '1') return;
       inp.dataset.pwEnhanced = '1';
-
       const wrap = document.createElement('div');
       wrap.className = 'pw-field-wrap';
-      // If inside .input-icon-wrap, keep left icon neatly inside the wrapper? No, wrap just the input
       inp.parentNode.insertBefore(wrap, inp);
       wrap.appendChild(inp);
 
@@ -259,6 +267,7 @@
       wrap.appendChild(btn);
     });
   }
+
   function confirmAction(title, message, onOk) {
     $('confirm-title').textContent = title;
     $('confirm-message').textContent = message;
@@ -268,6 +277,18 @@
 
   function effectivePublicHost() {
     return state.settings.public_host || state.publicHost || window.location.hostname || '<公网IP>';
+  }
+
+  function gatewayPublicHost(gwId) {
+    const gw = state.gateways.find((g) => g.id === Number(gwId));
+    if (gw && gw.publicHost) return gw.publicHost;
+    return effectivePublicHost();
+  }
+
+  function defaultGatewayId() {
+    const remote = state.gateways.find((g) => !g.isLocal);
+    if (remote) return remote.id;
+    return state.gateways[0]?.id || 1;
   }
 
   // Theme
@@ -299,7 +320,7 @@
     $('init-cred-banner').classList.toggle('hidden', !hasInitCredFile);
     $('login-view').classList.add('hidden');
     $('app-view').classList.remove('hidden');
-    await Promise.all([loadOverview(), loadNodes(), loadRules(), loadCredentials(), loadScripts()]);
+    await Promise.all([loadOverview(), loadGateways(), loadNodes(), loadRules(), loadCredentials(), loadScripts()]);
     renderTopology();
     connectLiveWs();
   }
@@ -324,7 +345,6 @@
     }
   }
 
-  // Tab navigation
   function switchTab(tab) {
     if (!TAB_META[tab]) return;
     state.activeTab = tab;
@@ -340,27 +360,44 @@
     $('sidebar-backdrop').classList.add('hidden');
 
     if (tab === 'logs') loadLogs();
+    if (tab === 'gateways') loadGateways();
     if (tab === 'credentials') loadCredentials();
     if (tab === 'scripts') loadScripts();
     if (tab === 'settings') { loadSettings(); loadSessions(); }
     if (tab === 'overview') renderTopology();
   }
 
-  // Data loaders
+  // Loaders
   async function loadOverview() {
     const data = await api('/api/system/overview');
     state.host = data.host;
     state.panelPort = data.panelPort;
     state.publicHost = data.publicHost || '';
+    state.masterUrl = data.masterUrl || '';
     state.settings = data.settings || {};
+    state.gateways = data.gateways || [];
+    state.gatewaysSummary = data.gatewaysSummary || { total: 0, online: 0, offline: 0 };
     state.forwardSummary = data.forwardSummary;
     state.exposedPorts = data.exposedPorts;
 
-    const panelName = state.settings.panel_name || 'EC2 端口转发管理面板';
+    const panelName = state.settings.panel_name || 'EC2 转发面板 · RelayGate';
     $('sidebar-panel-name').textContent = panelName;
     document.title = panelName;
     $('topbar-public-ip').textContent = effectivePublicHost();
+    $('nav-gateways-badge').textContent = state.gateways.length;
+    renderGatewaySelectOptions();
     renderOverview();
+  }
+
+  async function loadGateways() {
+    const data = await api('/api/gateways');
+    state.gateways = data.gateways || [];
+    state.masterUrl = data.masterUrl || state.masterUrl;
+    $('nav-gateways-badge').textContent = state.gateways.length;
+    renderGatewaySelectOptions();
+    renderGateways();
+    renderOverviewKpis();
+    renderTopology();
   }
 
   async function loadNodes() {
@@ -377,7 +414,7 @@
   async function loadRules() {
     const data = await api('/api/rules');
     state.rules = data.rules || [];
-    state.exposedPorts = data.exposedPorts || { tcp: [], udp: [] };
+    state.exposedPorts = data.exposedPorts || { tcp: [], udp: [], byGateway: [] };
     $('nav-rules-badge').textContent = state.rules.length;
     renderRules();
     renderSgPorts();
@@ -459,12 +496,18 @@
         const msg = JSON.parse(ev.data);
         if (msg.type === 'snapshot') {
           state.host = msg.host;
+          if (msg.gateways) {
+            state.gateways = msg.gateways;
+            state.gatewaysSummary = msg.gatewaysSummary || state.gatewaysSummary;
+            $('nav-gateways-badge').textContent = state.gateways.length;
+          }
           state.forwardSummary = msg.forwardSummary;
           state.exposedPorts = msg.exposedPorts;
           state.rules = msg.rules || [];
           $('nav-rules-badge').textContent = state.rules.length;
           renderOverview();
           if (state.activeTab === 'overview') renderTopology();
+          if (state.activeTab === 'gateways') renderGateways();
           if (state.activeTab === 'rules' && !state.pointerDownInRules) renderRules();
         }
       } catch (_) {}
@@ -485,117 +528,140 @@
     }
   }
 
-  // SVG Topology Renderer
+  // Multi-Gateway SVG Topology
   function renderTopology() {
     const box = $('topology-container');
     if (!box) return;
 
-    const nodes = state.nodes;
-    const pubHost = effectivePublicHost();
-    const localIp = state.host?.localIps?.[0]?.address || 'VPC Gateway';
-    const activeRuleCount = state.forwardSummary?.activeRules || 0;
+    const remoteGws = state.gateways.filter((g) => !g.isLocal);
+    const localGws = state.gateways.filter((g) => g.isLocal);
+    // Show remote gateways plus local gateway only if it actually has nodes/rules or there are no remote gateways
+    const displayGws = remoteGws.length > 0
+      ? [...remoteGws, ...localGws.filter((g) => g.nodeCount > 0 || g.ruleCount > 0)]
+      : localGws;
 
-    if (!nodes.length) {
-      box.innerHTML = `
-        <div class="topo-empty-hint">
-          <span>外部访客 → 公网入口 <code>${esc(pubHost)}</code> → 尚未添加内网 EC2 节点</span>
-          <button class="btn btn-primary btn-xs" id="topo-add-node">+ 添加内网 EC2</button>
-        </div>
-      `;
-      const b = $('topo-add-node');
-      if (b) b.addEventListener('click', () => openNodeModal());
+    const pubHost = effectivePublicHost();
+
+    if (!displayGws.length) {
+      box.innerHTML = `<div class="topo-empty-hint"><span>总控面板 <code>${esc(pubHost)}</code> · 尚未添加转发机</span><button class="btn btn-primary btn-xs" id="topo-add-gw">+ 添加转发机</button></div>`;
+      const b = $('topo-add-gw');
+      if (b) b.addEventListener('click', () => openGwModal());
       return;
     }
 
-    const rowH = 74;
-    const padY = 16;
-    const svgH = Math.max(176, nodes.length * rowH + padY * 2);
-    const cy = svgH / 2;
-
-    const clientX = 18;
-    const clientW = 148;
-    const gwX = 252;
-    const gwW = 204;
-    const nodeX = 636;
-    const nodeW = 248;
-    const svgW = 906;
-
-    const gwLineStartX = clientX + clientW;
-    const gwLineEndX = gwX;
-    const links = [];
-    const nodeEls = [];
-
-    // Client -> Gateway link
-    links.push(`<path class="topo-link ${activeRuleCount > 0 ? 'active' : 'idle'}" d="M ${gwLineStartX} ${cy} L ${gwLineEndX} ${cy}" />`);
-
-    nodes.forEach((n, idx) => {
-      const yCenter = padY + (svgH - padY * 2) * ((idx + 0.5) / nodes.length);
-      const nodeRules = state.rules.filter((r) => r.nodeId === n.id || r.targetHost === n.host);
-      const runningRules = nodeRules.filter((r) => r.status === 'running');
-      const errRules = nodeRules.filter((r) => r.status === 'error');
-      const linkCls = errRules.length ? 'err' : runningRules.length ? 'active' : 'idle';
-
-      const sx = gwX + gwW;
-      const ex = nodeX;
-      const mid1 = sx + 68;
-      const mid2 = ex - 68;
-      links.push(`<path class="topo-link ${linkCls}" d="M ${sx} ${cy} C ${mid1} ${cy}, ${mid2} ${yCenter}, ${ex} ${yCenter}" />`);
-
-      // Forwarded port pill near node entry
-      if (runningRules.length > 0) {
-        const label = runningRules.length === 1
-          ? `:${runningRules[0].listenPort} → :${runningRules[0].targetPort}`
-          : `${runningRules.length} 条转发中`;
-        const pillW = Math.max(76, label.length * 7.1 + 16);
-        const px = ex - pillW - 14;
-        const py = yCenter - 11;
-        links.push(`
-          <rect class="topo-port-pill" x="${px}" y="${py}" width="${pillW}" height="22" rx="11" />
-          <text class="topo-port-text" x="${px + pillW / 2}" y="${py + 14.5}" text-anchor="middle">${esc(label)}</text>
-        `);
-      }
-
-      const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
-      const dotColor = isWin ? '#38bdf8' : (n.status === 'online' ? '#10b981' : n.status === 'offline' ? '#f43f5e' : '#f59e0b');
-      const portTag = isWin ? `RDP :${n.sshPort}` : `SSH :${n.sshPort}`;
-      const tagColor = isWin ? '#38bdf8' : '#10b981';
-      const clickAction = isWin ? 'node-add-rdp-or-copy' : 'node-ssh';
-      const boxY = yCenter - 27;
-      nodeEls.push(`
-        <g class="topo-node" data-action="${clickAction}" data-id="${n.id}">
-          <rect class="topo-node-box" x="${nodeX}" y="${boxY}" width="${nodeW}" height="54" rx="11" ${isWin ? 'style="stroke:rgba(56,189,248,0.5)"' : ''} />
-          <circle cx="${nodeX + 18}" cy="${yCenter - 8}" r="4.5" fill="${dotColor}" />
-          <text class="topo-title" x="${nodeX + 30}" y="${yCenter - 3.5}">${esc(truncate(n.name, 14))}</text>
-          <text class="topo-sub" x="${nodeX + 18}" y="${yCenter + 15}">${esc(n.host)}</text>
-          <text x="${nodeX + nodeW - 14}" y="${yCenter - 4}" text-anchor="end" fill="${tagColor}" style="font-size:10.5px;font-weight:700;font-family:ui-monospace,monospace;">${esc(portTag)}</text>
-          <text class="topo-sub" x="${nodeX + nodeW - 14}" y="${yCenter + 15}" text-anchor="end">${nodeRules.length} 规则</text>
-        </g>
-      `);
+    // Build flat layout rows grouped by gateway
+    const gwSlots = displayGws.map((gw) => {
+      const children = state.nodes.filter((n) => Number(n.gatewayId) === Number(gw.id));
+      return { gw, children, rows: Math.max(1, children.length) };
     });
 
+    const totalRows = gwSlots.reduce((acc, s) => acc + s.rows, 0);
+    const rowH = 66;
+    const gapH = 18;
+    const padY = 20;
+    const svgH = Math.max(200, totalRows * rowH + Math.max(0, gwSlots.length - 1) * gapH + padY * 2);
+    const masterCy = svgH / 2;
+
+    const masterX = 16;
+    const masterW = 180;
+    const gwX = 286;
+    const gwW = 216;
+    const nodeX = 636;
+    const nodeW = 252;
+    const svgW = 906;
+
+    const links = [];
+    const elements = [];
+
+    let curY = padY;
+    for (const slot of gwSlots) {
+      const blockH = slot.rows * rowH;
+      const gwCy = curY + blockH / 2;
+      const gw = slot.gw;
+      const gwOnline = gw.status === 'online';
+
+      // Master -> Gateway link
+      const mCls = gwOnline ? (gw.activeRuleCount > 0 ? 'active' : 'idle') : 'err';
+      links.push(`<path class="topo-link ${mCls}" d="M ${masterX + masterW} ${masterCy} C ${masterX + masterW + 45} ${masterCy}, ${gwX - 45} ${gwCy}, ${gwX} ${gwCy}" />`);
+
+      // Gateway box
+      const gDot = gwOnline ? '#10b981' : '#f43f5e';
+      const gSub = gw.publicHost || gw.localIp || (gwOnline ? '已连接' : '等待 Agent 接入');
+      elements.push(`
+        <g class="topo-node" data-action="gw-view-nodes" data-id="${gw.id}">
+          <rect class="topo-node-box ${gwOnline ? 'gateway' : ''}" x="${gwX}" y="${gwCy - 29}" width="${gwW}" height="58" rx="11" ${!gwOnline ? 'style="stroke:rgba(244,63,94,0.55)"' : ''} />
+          <circle cx="${gwX + 16}" cy="${gwCy - 9}" r="4.5" fill="${gDot}" />
+          <text class="topo-title" x="${gwX + 27}" y="${gwCy - 4.5}">${esc(truncate(gw.name, 14))}</text>
+          <text class="topo-sub" x="${gwX + 16}" y="${gwCy + 14}">${esc(truncate(gSub, 22))}</text>
+          <text class="topo-sub" x="${gwX + gwW - 12}" y="${gwCy + 14}" text-anchor="end">${gw.activeRuleCount} 转发</text>
+        </g>
+      `);
+
+      // Children private EC2 nodes
+      if (slot.children.length === 0) {
+        const ny = gwCy;
+        links.push(`<path class="topo-link idle" d="M ${gwX + gwW} ${gwCy} L ${nodeX} ${ny}" />`);
+        elements.push(`
+          <g class="topo-node" data-action="gw-add-node" data-id="${gw.id}">
+            <rect class="topo-node-box" x="${nodeX}" y="${ny - 23}" width="${nodeW}" height="46" rx="10" style="stroke-dasharray:4 4;" />
+            <text class="topo-sub" x="${nodeX + nodeW / 2}" y="${ny + 4}" text-anchor="middle">+ 点击为该转发机添加内网节点</text>
+          </g>
+        `);
+      } else {
+        slot.children.forEach((n, idx) => {
+          const ny = curY + idx * rowH + rowH / 2;
+          const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+          const nodeRules = state.rules.filter((r) => r.nodeId === n.id || (Number(r.gatewayId) === Number(gw.id) && r.targetHost === n.host));
+          const running = nodeRules.filter((r) => r.status === 'running');
+          const linkCls = running.length ? 'active' : (gwOnline ? 'idle' : 'err');
+
+          links.push(`<path class="topo-link ${linkCls}" d="M ${gwX + gwW} ${gwCy} C ${gwX + gwW + 55} ${gwCy}, ${nodeX - 55} ${ny}, ${nodeX} ${ny}" />`);
+          if (running.length > 0) {
+            const label = running.length === 1 ? `:${running[0].listenPort} → :${running[0].targetPort}` : `${running.length} 转发`;
+            const pillW = Math.max(72, label.length * 6.8 + 14);
+            const px = nodeX - pillW - 10;
+            links.push(`
+              <rect class="topo-port-pill" x="${px}" y="${ny - 10}" width="${pillW}" height="20" rx="10" />
+              <text class="topo-port-text" x="${px + pillW / 2}" y="${ny + 3.5}" text-anchor="middle">${esc(label)}</text>
+            `);
+          }
+
+          const dotColor = isWin ? '#38bdf8' : (n.status === 'online' ? '#10b981' : n.status === 'offline' ? '#f43f5e' : '#f59e0b');
+          const portTag = isWin ? `RDP :${n.sshPort}` : `SSH :${n.sshPort}`;
+          const tagColor = isWin ? '#38bdf8' : '#10b981';
+          const clickAction = isWin ? 'node-add-rdp-or-copy' : 'node-ssh';
+          elements.push(`
+            <g class="topo-node" data-action="${clickAction}" data-id="${n.id}">
+              <rect class="topo-node-box" x="${nodeX}" y="${ny - 25}" width="${nodeW}" height="50" rx="10" ${isWin ? 'style="stroke:rgba(56,189,248,0.48)"' : ''} />
+              <circle cx="${nodeX + 16}" cy="${ny - 7}" r="4" fill="${dotColor}" />
+              <text class="topo-title" x="${nodeX + 26}" y="${ny - 3}">${esc(truncate(n.name, 14))}</text>
+              <text class="topo-sub" x="${nodeX + 16}" y="${ny + 14}">${esc(n.host)}</text>
+              <text x="${nodeX + nodeW - 12}" y="${ny - 3}" text-anchor="end" fill="${tagColor}" style="font-size:10px;font-weight:700;font-family:ui-monospace,monospace;">${esc(portTag)}</text>
+              <text class="topo-sub" x="${nodeX + nodeW - 12}" y="${ny + 14}" text-anchor="end">${nodeRules.length} 规则</text>
+            </g>
+          `);
+        });
+      }
+
+      curY += blockH + gapH;
+    }
+
     box.innerHTML = `
-      <svg class="topo-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="EC2 端口转发拓扑">
+      <svg class="topo-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="RelayGate 多转发机拓扑图">
         ${links.join('')}
-        <!-- Client -->
         <g>
-          <rect class="topo-node-box" x="${clientX}" y="${cy - 30}" width="${clientW}" height="60" rx="12" />
-          <text class="topo-title" x="${clientX + clientW / 2}" y="${cy - 5}" text-anchor="middle">外部访问用户</text>
-          <text class="topo-sub" x="${clientX + clientW / 2}" y="${cy + 15}" text-anchor="middle">Internet / SSH</text>
+          <rect class="topo-node-box gateway" x="${masterX}" y="${masterCy - 38}" width="${masterW}" height="76" rx="13" />
+          <circle cx="${masterX + 18}" cy="${masterCy - 14}" r="4.5" fill="#0ea5e9" />
+          <text class="topo-title" x="${masterX + 29}" y="${masterCy - 9.5}">Master 总控</text>
+          <text class="topo-sub" x="${masterX + 18}" y="${masterCy + 9}">${esc(truncate(pubHost, 20))}</text>
+          <text class="topo-sub" x="${masterX + 18}" y="${masterCy + 25}">${state.gateways.length} 网关 · ${state.nodes.length} 节点</text>
         </g>
-        <!-- Gateway -->
-        <g>
-          <rect class="topo-node-box gateway" x="${gwX}" y="${cy - 38}" width="${gwW}" height="76" rx="13" />
-          <circle cx="${gwX + 18}" cy="${cy - 14}" r="4.5" fill="#10b981" />
-          <text class="topo-title" x="${gwX + 30}" y="${cy - 9.5}">公网入口 EC2</text>
-          <text class="topo-sub" x="${gwX + 18}" y="${cy + 9}">${esc(pubHost)}</text>
-          <text class="topo-sub" x="${gwX + 18}" y="${cy + 25}">${esc(localIp)} · ${activeRuleCount} 运行中</text>
-        </g>
-        ${nodeEls.join('')}
+        ${elements.join('')}
       </svg>
     `;
   }
 
-  // Rendering
+  // Rendering Overview
   function renderOverview() {
     renderOverviewKpis();
     renderSgPorts();
@@ -604,13 +670,10 @@
       $('gateway-hostname').textContent = h.hostname || '-';
       setGauge('gw-cpu-ring', 'gw-cpu-pct', h.cpuPercent);
       $('gw-cpu').textContent = `${h.cpus} vCPU`;
-
       setGauge('gw-mem-ring', 'gw-mem-pct', h.mem.percent);
       $('gw-mem').textContent = `${formatBytes(h.mem.used)} / ${formatBytes(h.mem.total)}`;
-
       setGauge('gw-disk-ring', 'gw-disk-pct', h.disk.percent);
       $('gw-disk').textContent = `${formatBytes(h.disk.used)} / ${formatBytes(h.disk.total)}`;
-
       $('gw-load').textContent = (h.loadAvg || []).join(' / ');
       $('gw-uptime').textContent = formatUptime(h.uptimeSec);
       $('gw-panel-port').textContent = `${state.panelPort}`;
@@ -619,28 +682,22 @@
   }
 
   function renderOverviewKpis() {
-    const linuxNodes = state.nodes.filter((n) => !(n.nodeType === 'windows' || Number(n.sshPort) === 3389));
-    const winNodes = state.nodes.filter((n) => n.nodeType === 'windows' || Number(n.sshPort) === 3389);
-    const totalNodes = state.nodes.length;
-    const onlineNodes = linuxNodes.filter((n) => n.status === 'online').length;
-    const offlineNodes = linuxNodes.filter((n) => n.status === 'offline').length;
-    $('kpi-nodes-online').textContent = onlineNodes;
-    $('kpi-nodes-total').textContent = `/ ${linuxNodes.length}`;
-    if (totalNodes === 0) {
-      $('kpi-nodes-foot').textContent = '点击右上角添加内网 EC2';
-    } else {
-      const parts = [];
-      if (winNodes.length) parts.push(`${winNodes.length} 台 Windows`);
-      parts.push(offlineNodes > 0 ? `${offlineNodes} 台 SSH 离线` : 'Linux 节点正常');
-      $('kpi-nodes-foot').textContent = parts.join(' · ');
-    }
+    const gwTotal = state.gateways.length;
+    const gwOnline = state.gateways.filter((g) => g.status === 'online').length;
+    $('kpi-gw-online').textContent = gwOnline;
+    $('kpi-gw-total').textContent = `/ ${gwTotal}`;
+    const winCount = state.nodes.filter((n) => n.nodeType === 'windows' || Number(n.sshPort) === 3389).length;
+    const linuxCount = state.nodes.length - winCount;
+    $('kpi-nodes-foot').textContent = state.nodes.length
+      ? `内网 ${state.nodes.length} 台 (${linuxCount} Linux / ${winCount} Win)`
+      : '尚未添加内网节点';
 
     const fs = state.forwardSummary;
     $('kpi-rules-active').textContent = fs.activeRules;
     $('kpi-rules-total').textContent = `/ ${fs.totalRules}`;
     $('kpi-rules-foot').textContent = fs.errorRules > 0
-      ? `${fs.errorRules} 条规则启动异常`
-      : '内置 TCP/UDP 转发引擎';
+      ? `${fs.errorRules} 条规则异常或离线`
+      : '多转发机 TCP/UDP 引擎';
     $('kpi-active-conns').textContent = fs.activeConnections;
     $('kpi-total-conns').textContent = fs.totalConnections;
     $('kpi-total-traffic').textContent = formatBytes(fs.totalBytesIn + fs.totalBytesOut);
@@ -649,21 +706,25 @@
   }
 
   function renderSgPorts() {
-    const tcp = state.exposedPorts?.tcp || [];
-    const udp = state.exposedPorts?.udp || [];
+    const byGw = state.exposedPorts?.byGateway || [];
     const box = $('sg-ports-body');
-    if (!tcp.length && !udp.length) {
+    if (!byGw.length) {
       box.innerHTML = '<span class="muted-text">暂无启用的转发端口</span>';
       return;
     }
-    const parts = [];
-    if (tcp.length) {
-      parts.push(`<div class="sg-port-group"><span class="badge badge-primary">TCP</span>${tcp.map((p) => `<span class="port-chip">${p}</span>`).join('')}</div>`);
-    }
-    if (udp.length) {
-      parts.push(`<div class="sg-port-group"><span class="badge badge-warning">UDP</span>${udp.map((p) => `<span class="port-chip udp">${p}</span>`).join('')}</div>`);
-    }
-    box.innerHTML = parts.join('');
+    box.innerHTML = `<div class="sg-gw-list">${byGw.map((g) => `
+      <div class="sg-gw-row">
+        <div class="sg-gw-meta">
+          <span class="badge gw-badge-pill">${esc(g.gatewayName)}</span>
+          ${g.publicHost ? `<span class="mono muted-inline">${esc(g.publicHost)}</span>` : ''}
+        </div>
+        <div class="sg-gw-ports">
+          ${g.tcp.length ? `<div class="sg-port-group"><span class="badge badge-primary">TCP</span>${g.tcp.map((p) => `<span class="port-chip">${p}</span>`).join('')}</div>` : ''}
+          ${g.udp.length ? `<div class="sg-port-group"><span class="badge badge-warning">UDP</span>${g.udp.map((p) => `<span class="port-chip udp">${p}</span>`).join('')}</div>` : ''}
+          <button class="btn btn-xs btn-secondary" data-action="sg-copy-gw" data-id="${g.gatewayId}">复制</button>
+        </div>
+      </div>
+    `).join('')}</div>`;
   }
 
   function renderOverviewNodes() {
@@ -674,38 +735,143 @@
       if (btn) btn.addEventListener('click', () => openNodeModal());
       return;
     }
-    el.innerHTML = state.nodes.map((n) => {
+    el.innerHTML = state.nodes.slice(0, 8).map((n) => {
       const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+      const gwTag = n.gatewayName ? `<span class="badge gw-badge-pill">${esc(n.gatewayName)}</span>` : '';
       if (isWin) {
         return `
           <div class="mini-node-row">
             <div class="mini-node-info">
               <span class="os-icon-box sm windows">${ICONS.winLogo}</span>
               <div>
-                <div class="mini-node-name">${esc(n.name)} <span class="badge badge-port-rdp">RDP :${n.sshPort}</span></div>
-                <div class="mini-node-sub">${esc(n.host)} · Windows 远程桌面</div>
+                <div class="mini-node-name">${esc(n.name)} <span class="badge badge-port-rdp">RDP :${n.sshPort}</span> ${gwTag}</div>
+                <div class="mini-node-sub">${esc(n.host)}</div>
               </div>
             </div>
             <div class="row-actions">
-              <button class="btn btn-xs btn-rdp" data-action="node-quick-rdp" data-id="${n.id}">RDP 转发</button>
+              <button class="btn btn-xs btn-rdp" data-action="node-quick-rdp" data-id="${n.id}">RDP</button>
             </div>
           </div>
         `;
       }
       const cpu = n.metrics ? `CPU ${n.metrics.cpuPercent}%` : '未检测';
-      const mem = n.metrics ? `· 内存 ${n.metrics.mem.percent}%` : '';
       return `
         <div class="mini-node-row">
           <div class="mini-node-info">
             <span class="os-icon-box sm linux">${ICONS.linuxLogo}</span>
             <div>
-              <div class="mini-node-name">${esc(n.name)} <span class="badge badge-port-ssh">SSH :${n.sshPort}</span></div>
-              <div class="mini-node-sub">${esc(n.username)}@${esc(n.host)} · ${esc(cpu)} ${esc(mem)}</div>
+              <div class="mini-node-name">${esc(n.name)} <span class="badge badge-port-ssh">SSH :${n.sshPort}</span> ${gwTag}</div>
+              <div class="mini-node-sub">${esc(n.username)}@${esc(n.host)} · ${esc(cpu)}</div>
             </div>
           </div>
           <div class="row-actions">
             <button class="btn btn-xs btn-primary" data-action="node-ssh" data-id="${n.id}">终端</button>
             <button class="btn btn-xs btn-secondary" data-action="node-scan" data-id="${n.id}">扫描</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Gateways dropdown options
+  function renderGatewaySelectOptions() {
+    const optsHtml = state.gateways.map((g) => {
+      const label = `${g.name}${g.publicHost ? ` (${g.publicHost})` : ''}${g.isLocal ? ' [本机]' : (g.status === 'online' ? ' [在线]' : ' [离线]')}`;
+      return `<option value="${g.id}">${esc(label)}</option>`;
+    }).join('');
+
+    for (const selId of ['nodes-filter-gw', 'rules-filter-gw']) {
+      const el = $(selId);
+      if (!el) continue;
+      const prev = el.value;
+      el.innerHTML = '<option value="">全部转发机</option>' + optsHtml;
+      el.value = prev;
+    }
+    for (const selId of ['node-gateway-id', 'rule-gateway-id']) {
+      const el = $(selId);
+      if (!el) continue;
+      const prev = el.value;
+      el.innerHTML = optsHtml;
+      if (prev && state.gateways.some((g) => String(g.id) === prev)) {
+        el.value = prev;
+      } else if (state.gateways.length) {
+        el.value = String(defaultGatewayId());
+      }
+    }
+  }
+
+  function renderGateways() {
+    const grid = $('gateways-grid');
+    if (!grid) return;
+    if (!state.gateways.length) {
+      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">还没有转发机，点击右上角「+ 添加转发机」获取 Agent 一键安装命令。</div>';
+      return;
+    }
+
+    grid.innerHTML = state.gateways.map((g) => {
+      const online = g.status === 'online';
+      const cardCls = g.isLocal ? 'node-card gw-card-local' : (online ? 'node-card gw-card-online' : 'node-card gw-card-offline');
+      const statusBadge = g.isLocal
+        ? '<span class="badge badge-muted">Master 本机</span>'
+        : online
+          ? `<span class="badge badge-success"><i class="legend-dot online"></i>Agent 在线</span>`
+          : `<span class="badge badge-danger"><i class="legend-dot offline"></i>等待接入 / 离线</span>`;
+      const m = g.metrics;
+      const metricsHtml = m ? `
+        <div class="node-metrics-compact">
+          <div class="nm-item">
+            <span>CPU (${m.cpus}核)</span>
+            <strong>${m.cpuPercent}%</strong>
+            <div class="progress"><div class="${barClass(m.cpuPercent)}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
+          </div>
+          <div class="nm-item">
+            <span>内存</span>
+            <strong>${m.mem.percent}%</strong>
+            <div class="progress"><div class="${barClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
+          </div>
+          <div class="nm-item">
+            <span>磁盘</span>
+            <strong>${m.disk.percent}%</strong>
+            <div class="progress"><div class="${barClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
+          </div>
+        </div>
+      ` : `<div class="windows-card-note"><span>尚未收到 Agent 心跳数据，请在对应公网机执行一键安装命令。</span></div>`;
+
+      const portsHtml = (g.exposedPorts?.tcp?.length || g.exposedPorts?.udp?.length)
+        ? `<div class="gw-ports-mini">
+            <span class="muted-inline">安全组需放行:</span>
+            ${(g.exposedPorts.tcp || []).map((p) => `<span class="port-chip">TCP ${p}</span>`).join('')}
+            ${(g.exposedPorts.udp || []).map((p) => `<span class="port-chip udp">UDP ${p}</span>`).join('')}
+          </div>`
+        : '';
+
+      return `
+        <div class="${cardCls}">
+          <div class="node-card-head">
+            <div>
+              <div class="node-title-row">
+                <span class="node-name">${esc(g.name)}</span>
+                ${statusBadge}
+                ${g.region ? `<span class="badge badge-primary">${esc(g.region)}</span>` : ''}
+              </div>
+              <div class="node-host">
+                公网: ${esc(g.publicHost || '未上报')} · 内网: ${esc(g.localIp || '-')}
+                ${g.agentVersion ? ` · v${esc(g.agentVersion)}` : ''}
+              </div>
+              <div class="rule-sub">下挂 ${g.nodeCount} 台内网机 · ${g.activeRuleCount}/${g.ruleCount} 条转发运行中 · 活跃连接 ${g.activeConnections} · ↓${formatBytes(g.bytesIn)} ↑${formatBytes(g.bytesOut)}</div>
+            </div>
+            <div class="row-actions">
+              <button class="icon-btn" title="编辑转发机" data-action="gw-edit" data-id="${g.id}">${ICONS.edit}</button>
+              ${g.isLocal ? '' : `<button class="icon-btn danger" title="删除转发机" data-action="gw-delete" data-id="${g.id}">${ICONS.trash}</button>`}
+            </div>
+          </div>
+          ${metricsHtml}
+          ${portsHtml}
+          <div class="node-actions">
+            <button class="btn btn-primary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加内网节点</button>
+            <button class="btn btn-secondary btn-xs" data-action="gw-view-nodes" data-id="${g.id}">查看节点 (${g.nodeCount})</button>
+            <button class="btn btn-secondary btn-xs" data-action="gw-view-rules" data-id="${g.id}">查看规则 (${g.ruleCount})</button>
+            ${g.isLocal ? '' : `<button class="btn btn-secondary btn-xs" data-action="gw-reset-token" data-id="${g.id}">${ICONS.key} 配对/重装命令</button>`}
           </div>
         </div>
       `;
@@ -723,19 +889,21 @@
     filterSel.value = prevFilter;
 
     ruleNodeSel.innerHTML = '<option value="">-- 手动填写目标 IP --</option>' +
-      state.nodes.map((n) => `<option value="${n.id}">${esc(n.name)} — ${esc(n.host)}</option>`).join('');
+      state.nodes.map((n) => `<option value="${n.id}">${esc(n.gatewayName ? `[${n.gatewayName}] ` : '')}${esc(n.name)} — ${esc(n.host)}</option>`).join('');
     ruleNodeSel.value = prevRule;
   }
 
   function renderNodes() {
     const q = $('nodes-search').value.trim().toLowerCase();
+    const gwFilter = $('nodes-filter-gw')?.value || '';
     const typeFilter = state.nodeTypeFilter;
     const list = state.nodes.filter((n) => {
       const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+      if (gwFilter && String(n.gatewayId || '') !== gwFilter) return false;
       if (typeFilter === 'windows' && !isWin) return false;
       if (typeFilter === 'linux' && isWin) return false;
       if (!q) return true;
-      return `${n.name} ${n.host} ${n.tags} ${n.notes} ${n.username} ${isWin ? 'windows rdp 3389' : 'linux ssh 22'}`.toLowerCase().includes(q);
+      return `${n.name} ${n.host} ${n.gatewayName || ''} ${n.tags} ${n.notes} ${n.username} ${isWin ? 'windows rdp 3389' : 'linux ssh 22'}`.toLowerCase().includes(q);
     });
 
     const grid = $('nodes-grid');
@@ -746,11 +914,13 @@
 
     grid.innerHTML = list.map((n) => {
       const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+      const gwBadge = n.gatewayName ? `<span class="badge gw-badge-pill">${esc(n.gatewayName)}</span>` : '';
       const tags = (n.tags || '').split(',').map((t) => t.trim()).filter(Boolean)
         .map((t) => `<span class="badge badge-muted">#${esc(t)}</span>`).join('');
+      const gwHost = gatewayPublicHost(n.gatewayId);
 
       if (isWin) {
-        const rdpRule = state.rules.find((r) => (r.nodeId === n.id || r.targetHost === n.host) && Number(r.targetPort) === Number(n.sshPort || 3389));
+        const rdpRule = state.rules.find((r) => (r.nodeId === n.id || (Number(r.gatewayId) === Number(n.gatewayId) && r.targetHost === n.host)) && Number(r.targetPort) === Number(n.sshPort || 3389));
         return `
           <div class="node-card is-windows">
             <div class="node-card-head">
@@ -760,6 +930,7 @@
                   <div class="node-title-row">
                     <span class="node-name">${esc(n.name)}</span>
                     <span class="badge badge-port-rdp">RDP :${n.sshPort}</span>
+                    ${gwBadge}
                   </div>
                   <div class="node-host">${esc(n.host)} · Windows 远程桌面 · 关联 ${n.ruleCount} 条转发</div>
                   ${tags ? `<div class="node-tags">${tags}</div>` : ''}
@@ -771,7 +942,7 @@
               </div>
             </div>
             <div class="windows-card-note">
-              <span>${rdpRule ? `已映射：<strong>${esc(effectivePublicHost())}:${rdpRule.listenPort}</strong>` : '免 SSH 检测 · 可一键转发 3389 远程桌面'}</span>
+              <span>${rdpRule ? `已映射：<strong>${esc(gwHost)}:${rdpRule.listenPort}</strong>` : '免 SSH 检测 · 可一键转发 3389 远程桌面'}</span>
               ${n.notes ? `<span class="muted-inline">${esc(n.notes)}</span>` : ''}
             </div>
             <div class="node-actions">
@@ -828,6 +999,7 @@
                 <div class="node-title-row">
                   <span class="node-name">${esc(n.name)}</span>
                   <span class="badge badge-port-ssh">SSH :${n.sshPort}</span>
+                  ${gwBadge}
                   ${statusBadge}
                   ${authBadge}
                 </div>
@@ -856,16 +1028,18 @@
 
   function renderRules() {
     const q = $('rules-search').value.trim().toLowerCase();
+    const fGw = $('rules-filter-gw')?.value || '';
     const fNode = $('rules-filter-node').value;
     const fProto = $('rules-filter-proto').value;
     const fStatus = $('rules-filter-status').value;
 
     const list = state.rules.filter((r) => {
+      if (fGw && String(r.gatewayId || '') !== fGw) return false;
       if (fNode && String(r.nodeId || '') !== fNode) return false;
       if (fProto && r.protocol !== fProto) return false;
       if (fStatus && r.status !== fStatus) return false;
       if (q) {
-        const hay = `${r.name} ${r.nodeName || ''} ${r.targetHost} ${r.targetPort} ${r.listenPort} ${r.notes}`.toLowerCase();
+        const hay = `${r.name} ${r.gatewayName || ''} ${r.nodeName || ''} ${r.targetHost} ${r.targetPort} ${r.listenPort} ${r.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -877,8 +1051,8 @@
       return;
     }
 
-    const pubHost = effectivePublicHost();
     tbody.innerHTML = list.map((r) => {
+      const pubHost = r.gatewayPublicHost || gatewayPublicHost(r.gatewayId);
       const protoBadge = r.protocol === 'udp'
         ? '<span class="badge badge-warning">UDP</span>'
         : r.protocol === 'both'
@@ -889,14 +1063,19 @@
         ? `<span class="badge badge-success"><i class="legend-dot online"></i>运行中</span>`
         : r.status === 'error'
           ? `<span class="badge badge-danger"><i class="legend-dot offline"></i>异常</span>`
-          : `<span class="badge badge-muted">已停用</span>`;
+          : r.status === 'offline'
+            ? `<span class="badge badge-warning">网关离线</span>`
+            : `<span class="badge badge-muted">已停用</span>`;
 
       const listenBindNote = r.listenHost && r.listenHost !== '0.0.0.0' ? ` <span class="muted-inline">(${esc(r.listenHost)})</span>` : '';
       return `
         <tr>
           <td>
             <strong>${esc(r.name)}</strong>
-            ${r.nodeName ? `<div class="rule-sub">${esc(r.nodeName)}${r.notes ? ` · ${esc(r.notes)}` : ''}</div>` : (r.notes ? `<div class="rule-sub">${esc(r.notes)}</div>` : '')}
+            <div class="rule-sub">
+              ${r.gatewayName ? `<span class="badge gw-badge-pill">${esc(r.gatewayName)}</span>` : ''}
+              ${r.nodeName ? ` ${esc(r.nodeName)}` : ''}${r.notes ? ` · ${esc(r.notes)}` : ''}
+            </div>
           </td>
           <td>${protoBadge}</td>
           <td>
@@ -925,7 +1104,7 @@
           <td class="text-right">
             <div class="row-actions">
               <button class="icon-btn" title="复制连接地址或 SSH 命令" data-action="rule-copy" data-id="${r.id}">${ICONS.copy}</button>
-              <button class="icon-btn" title="探测目标内网端口连通性" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
+              <button class="icon-btn" title="从所属转发机探测目标内网端口" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
               <button class="icon-btn" title="清零流量统计" data-action="rule-reset" data-id="${r.id}">${ICONS.reset}</button>
               <button class="icon-btn" title="重启此规则" data-action="rule-restart" data-id="${r.id}">${ICONS.restart}</button>
               <button class="icon-btn" title="编辑规则" data-action="rule-edit" data-id="${r.id}">${ICONS.edit}</button>
@@ -935,6 +1114,25 @@
         </tr>
       `;
     }).join('');
+  }
+
+  // Gateway Modals
+  function openGwModal(gw = null) {
+    $('gw-form').reset();
+    $('gw-id').value = gw ? gw.id : '';
+    $('gw-modal-title').textContent = gw ? '编辑转发机' : '添加公网转发机';
+    $('gw-save-btn').textContent = gw ? '保存修改' : '保存并生成安装命令';
+    $('gw-name').value = gw?.name || '';
+    $('gw-region').value = gw?.region || '';
+    $('gw-public-host').value = gw?.publicHost || '';
+    $('gw-notes').value = gw?.notes || '';
+    openModal('gw-modal');
+  }
+
+  function showAgentInstallModal(gwName, cmd) {
+    $('agent-cmd-title').textContent = `接入转发机「${gwName}」`;
+    $('agent-cmd-text').textContent = cmd;
+    openModal('agent-cmd-modal');
   }
 
   // Node Modal
@@ -962,8 +1160,7 @@
     if (linked) {
       $('node-username').value = cred.username;
       setNodeAuthType(cred.authType);
-      const hintSpan = $('node-cred-hint-box').querySelector('span');
-      hintSpan.textContent = `已关联凭据模板「${cred.name}」(${cred.username} / ${cred.authType === 'key' ? '私钥' : '密码'})，无需重复输入。`;
+      $('node-cred-hint-box').querySelector('span').textContent = `已关联凭据模板「${cred.name}」(${cred.username} / ${cred.authType === 'key' ? '私钥' : '密码'})，无需重复输入。`;
     }
     const isEdit = Boolean($('node-id').value);
     $('node-save-cred-wrap').classList.toggle('hidden', isEdit || linked);
@@ -997,12 +1194,15 @@
     if (!isWin && (portInput.value === '3389' || !portInput.value)) portInput.value = '22';
   }
 
-  function openNodeModal(node = null) {
+  function openNodeModal(node = null, prefillGwId = null) {
     $('node-form').reset();
     $('node-test-result').classList.add('hidden');
     $('node-id').value = node ? node.id : '';
     $('node-modal-title').textContent = node ? '编辑内网节点' : '添加内网节点';
     const isWin = node ? (node.nodeType === 'windows' || Number(node.sshPort) === 3389) : false;
+    renderGatewaySelectOptions();
+    const targetGw = node?.gatewayId || prefillGwId || Number($('nodes-filter-gw')?.value) || defaultGatewayId();
+    $('node-gateway-id').value = String(targetGw);
     $('node-name').value = node?.name || '';
     $('node-tags').value = node?.tags || '';
     $('node-host').value = node?.host || '';
@@ -1037,6 +1237,7 @@
       name: $('node-name').value.trim(),
       tags: $('node-tags').value.trim(),
       host: $('node-host').value.trim(),
+      gatewayId: Number($('node-gateway-id').value || defaultGatewayId()),
       nodeType: state.nodeType,
       sshPort: Number($('node-ssh-port').value || (isWin ? 3389 : 22)),
       username: isWin ? ($('node-username').value.trim() || 'Administrator') : $('node-username').value.trim(),
@@ -1060,7 +1261,7 @@
     const grid = $('creds-grid');
     if (!grid) return;
     if (!state.credentials.length) {
-      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">还没有保存的凭据模板。<br/>点击「+ 新增凭据模板」保存你的 root 账号密码或 .pem 私钥，之后添加内网 EC2 就不用重复输入啦！</div>';
+      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">还没有保存的凭据模板。<br/>点击「+ 新增凭据模板」保存你的 root 账号密码或 .pem 私钥，所有转发机下的节点均可全局复用！</div>';
       return;
     }
     grid.innerHTML = state.credentials.map((c) => `
@@ -1113,7 +1314,7 @@
     openModal('cred-modal');
   }
 
-  // Scripts Management & FinalShell-style Drawer
+  // Scripts
   function renderScriptCategoryOptions() {
     const sel = $('scripts-filter-cat');
     if (!sel) return;
@@ -1184,10 +1385,7 @@
         html.push(`
           <div class="drawer-script-item" data-action="drawer-run-script" data-id="${s.id}" title="${esc(s.command)}">
             <div class="drawer-script-top">
-              <span class="drawer-script-name">
-                ${esc(s.name)}
-                ${s.confirmBeforeRun ? '<span style="color:#f59e0b;font-size:10px;">●</span>' : ''}
-              </span>
+              <span class="drawer-script-name">${esc(s.name)} ${s.confirmBeforeRun ? '<span style="color:#f59e0b;font-size:10px;">●</span>' : ''}</span>
               <span class="drawer-script-actions">
                 <button type="button" title="编辑" data-action="script-edit" data-id="${s.id}">✎</button>
                 <button type="button" class="del" title="删除" data-action="script-delete" data-id="${s.id}">✕</button>
@@ -1234,7 +1432,8 @@
 
   // Rule Modal
   function updateRulePreview() {
-    const pub = effectivePublicHost();
+    const gwId = $('rule-gateway-id')?.value;
+    const pub = gwId ? gatewayPublicHost(gwId) : effectivePublicHost();
     const lp = $('rule-listen-port').value || '?';
     const th = $('rule-target-host').value || '?';
     const tp = $('rule-target-port').value || '?';
@@ -1243,7 +1442,11 @@
   }
 
   async function suggestFreePort(base = null) {
-    const q = base ? `?base=${encodeURIComponent(base)}` : '';
+    const gwId = $('rule-gateway-id')?.value || '';
+    const params = new URLSearchParams();
+    if (base) params.set('base', String(base));
+    if (gwId) params.set('gatewayId', String(gwId));
+    const q = params.toString() ? `?${params.toString()}` : '';
     const data = await api(`/api/rules/suggest-port${q}`);
     if (data.port) {
       $('rule-listen-port').value = data.port;
@@ -1252,12 +1455,15 @@
   }
 
   async function openRuleModal(rule = null, prefill = null) {
+    renderGatewaySelectOptions();
     renderNodeFilterOptions();
     $('rule-form').reset();
     $('rule-id').value = rule ? rule.id : '';
     $('rule-modal-title').textContent = rule ? '编辑转发规则' : '新建端口转发';
 
     const src = rule || prefill || {};
+    const gwId = src.gatewayId || Number($('rules-filter-gw')?.value) || defaultGatewayId();
+    $('rule-gateway-id').value = String(gwId);
     $('rule-node-id').value = src.nodeId || '';
     $('rule-name').value = src.name || '';
     $('rule-protocol').value = src.protocol || 'tcp';
@@ -1281,8 +1487,8 @@
     if (!node) return;
     state.scanNodeId = node.id;
     $('scan-modal-title').textContent = `监听端口扫描 — ${node.name}`;
-    $('scan-modal-subtitle').textContent = `${node.username}@${node.host}:${node.sshPort}`;
-    $('scan-modal-body').innerHTML = '<div class="empty-state">正在通过 SSH 扫描监听端口...</div>';
+    $('scan-modal-subtitle').textContent = `${node.gatewayName ? `[${node.gatewayName}] ` : ''}${node.username}@${node.host}:${node.sshPort}`;
+    $('scan-modal-body').innerHTML = '<div class="empty-state">正在通过转发机 Agent 扫描监听端口...</div>';
     openModal('scan-modal');
 
     try {
@@ -1304,9 +1510,7 @@
                 const fwdHtml = fwd.length
                   ? fwd.map((f) => `<span class="badge badge-success">已转发 :${f.listenPort}</span>`).join(' ')
                   : '<span class="muted-text">未转发</span>';
-                const localWarn = p.localOnly
-                  ? ' <span class="badge badge-warning" title="该服务仅绑定在 127.0.0.1，其他机器直连转发可能无法访问">仅本机</span>'
-                  : '';
+                const localWarn = p.localOnly ? ' <span class="badge badge-warning">仅本机</span>' : '';
                 return `
                   <tr>
                     <td><span class="badge ${p.proto === 'udp' ? 'badge-warning' : 'badge-primary'}">${p.proto.toUpperCase()}</span></td>
@@ -1336,7 +1540,7 @@
     closeWebSSH(false);
     state.sshNodeId = node.id;
 
-    $('ssh-title').textContent = `Web SSH — ${node.name} (${node.username}@${node.host}:${node.sshPort})`;
+    $('ssh-title').textContent = `Web SSH — ${node.name} (${node.gatewayName ? `${node.gatewayName} → ` : ''}${node.username}@${node.host}:${node.sshPort})`;
     $('ssh-status-dot').className = 'status-dot warn';
     $('ssh-status-text').textContent = '连接中...';
     const drawer = $('ssh-scripts-drawer');
@@ -1375,9 +1579,8 @@
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'data') {
-          term.write(msg.data);
-        } else if (msg.type === 'ready') {
+        if (msg.type === 'data') term.write(msg.data);
+        else if (msg.type === 'ready') {
           $('ssh-status-dot').className = 'status-dot online';
           $('ssh-status-text').textContent = '已连接';
           term.focus();
@@ -1404,12 +1607,8 @@
       }
     };
 
-    term.onData((data) => {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'data', data }));
-    });
-    term.onResize(({ cols, rows }) => {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'resize', cols, rows }));
-    });
+    term.onData((data) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'data', data })); });
+    term.onResize(({ cols, rows }) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'resize', cols, rows })); });
   }
 
   function closeWebSSH(hideModal = true) {
@@ -1442,7 +1641,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ['node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'confirm-modal'].forEach(closeModal);
+        ['node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
       }
     });
 
@@ -1457,10 +1656,7 @@
       try {
         await api('/api/auth/login', {
           method: 'POST',
-          body: {
-            username: $('login-username').value.trim(),
-            password: $('login-password').value,
-          },
+          body: { username: $('login-username').value.trim(), password: $('login-password').value },
         });
         await checkAuth();
       } catch (err) {
@@ -1479,49 +1675,74 @@
     });
 
     $('theme-toggle').addEventListener('click', toggleTheme);
+    document.querySelectorAll('.nav-item').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    document.querySelectorAll('[data-goto-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab)));
+    $('menu-toggle').addEventListener('click', () => { $('sidebar').classList.add('open'); $('sidebar-backdrop').classList.remove('hidden'); });
+    $('sidebar-close').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
+    $('sidebar-backdrop').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
 
-    document.querySelectorAll('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-    document.querySelectorAll('[data-goto-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab));
-    });
-    $('menu-toggle').addEventListener('click', () => {
-      $('sidebar').classList.add('open');
-      $('sidebar-backdrop').classList.remove('hidden');
-    });
-    $('sidebar-close').addEventListener('click', () => {
-      $('sidebar').classList.remove('open');
-      $('sidebar-backdrop').classList.add('hidden');
-    });
-    $('sidebar-backdrop').addEventListener('click', () => {
-      $('sidebar').classList.remove('open');
-      $('sidebar-backdrop').classList.add('hidden');
-    });
-
-    $('public-ip-pill').addEventListener('click', () => copyText(effectivePublicHost(), '公网地址已复制'));
+    $('public-ip-pill').addEventListener('click', () => copyText(effectivePublicHost(), '总控公网地址已复制'));
+    $('topbar-add-gw').addEventListener('click', () => openGwModal());
+    $('gws-add-btn').addEventListener('click', () => openGwModal());
     $('topbar-add-node').addEventListener('click', () => openNodeModal());
     $('topbar-add-rule').addEventListener('click', () => openRuleModal());
     $('nodes-add-btn').addEventListener('click', () => openNodeModal());
     $('rules-add-btn').addEventListener('click', () => openRuleModal());
 
-    $('copy-sg-ports').addEventListener('click', () => {
-      const tcp = state.exposedPorts?.tcp || [];
-      const udp = state.exposedPorts?.udp || [];
-      const lines = [];
-      if (tcp.length) lines.push(`TCP: ${tcp.join(', ')}`);
-      if (udp.length) lines.push(`UDP: ${udp.join(', ')}`);
-      if (!lines.length) return toast('当前没有启用的转发端口', 'warning');
-      copyText(lines.join('\n'), '已复制 AWS 安全组放行端口清单');
+    $('copy-agent-cmd-btn').addEventListener('click', () => {
+      copyText($('agent-cmd-text').textContent.trim(), '已复制 Agent 一键安装命令');
     });
 
+    $('copy-sg-ports').addEventListener('click', () => {
+      const byGw = state.exposedPorts?.byGateway || [];
+      if (!byGw.length) return toast('当前没有启用的转发端口', 'warning');
+      const lines = byGw.map((g) => {
+        const parts = [];
+        if (g.tcp.length) parts.push(`TCP: ${g.tcp.join(', ')}`);
+        if (g.udp.length) parts.push(`UDP: ${g.udp.join(', ')}`);
+        return `[${g.gatewayName}${g.publicHost ? ` ${g.publicHost}` : ''}] ${parts.join(' | ')}`;
+      });
+      copyText(lines.join('\n'), '已复制全部转发机安全组放行清单');
+    });
+
+    // Gateway form
+    $('gw-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('gw-id').value;
+      const payload = {
+        name: $('gw-name').value.trim(),
+        region: $('gw-region').value.trim(),
+        publicHost: $('gw-public-host').value.trim(),
+        notes: $('gw-notes').value.trim(),
+      };
+      const btn = $('gw-save-btn');
+      btn.disabled = true;
+      try {
+        if (id) {
+          await api(`/api/gateways/${id}`, { method: 'PUT', body: payload });
+          toast('转发机信息已更新', 'success');
+          closeModal('gw-modal');
+          await Promise.all([loadGateways(), loadNodes(), loadRules()]);
+        } else {
+          const res = await api('/api/gateways', { method: 'POST', body: payload });
+          closeModal('gw-modal');
+          await loadGateways();
+          showAgentInstallModal(res.gateway.name, res.installCommand);
+        }
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Filters
     $('nodes-search').addEventListener('input', renderNodes);
+    $('nodes-filter-gw').addEventListener('change', renderNodes);
     document.querySelectorAll('#nodes-type-filter .fp-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.nodeTypeFilter = btn.dataset.nodeFilter || '';
-        document.querySelectorAll('#nodes-type-filter .fp-btn').forEach((b) => {
-          b.classList.toggle('active', b === btn);
-        });
+        document.querySelectorAll('#nodes-type-filter .fp-btn').forEach((b) => b.classList.toggle('active', b === btn));
         renderNodes();
       });
     });
@@ -1529,6 +1750,7 @@
       btn.addEventListener('click', () => setNodeType(btn.dataset.nodeType));
     });
     $('rules-search').addEventListener('input', renderRules);
+    $('rules-filter-gw').addEventListener('change', renderRules);
     $('rules-filter-node').addEventListener('change', renderRules);
     $('rules-filter-proto').addEventListener('change', renderRules);
     $('rules-filter-status').addEventListener('change', renderRules);
@@ -1538,13 +1760,14 @@
       const prev = btn.textContent;
       btn.textContent = '检测中...';
       try {
-        const data = await api('/api/nodes/check-all', { method: 'POST' });
+        const gwId = $('nodes-filter-gw')?.value ? Number($('nodes-filter-gw').value) : null;
+        const data = await api('/api/nodes/check-all', { method: 'POST', body: gwId ? { gatewayId: gwId } : {} });
         state.nodes = data.nodes || [];
         renderNodes();
         renderOverviewNodes();
         renderOverviewKpis();
         renderTopology();
-        toast('全部节点状态已刷新', 'success');
+        toast('节点状态已刷新', 'success');
       } catch (err) {
         toast(err.message, 'error');
       } finally {
@@ -1574,9 +1797,7 @@
       });
     });
 
-    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
-    });
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => btn.addEventListener('click', () => closeModal(btn.dataset.closeModal)));
     $('confirm-ok-btn').addEventListener('click', async () => {
       const cb = state.confirmCallback;
       closeModal('confirm-modal');
@@ -1585,37 +1806,30 @@
       }
     });
 
-    document.querySelectorAll('[data-fill-user]').forEach((chip) => {
-      chip.addEventListener('click', () => { $('node-username').value = chip.dataset.fillUser; });
-    });
-    document.querySelectorAll('[data-fill-cred-user]').forEach((chip) => {
-      chip.addEventListener('click', () => { $('cred-username').value = chip.dataset.fillCredUser; });
-    });
-    document.querySelectorAll('#node-form .seg-btn[data-auth-type]').forEach((btn) => {
-      btn.addEventListener('click', () => setNodeAuthType(btn.dataset.authType));
-    });
-    document.querySelectorAll('#cred-auth-seg .seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => setCredAuthType(btn.dataset.credAuth));
-    });
+    // Node & credential & script forms
+    document.querySelectorAll('[data-fill-user]').forEach((chip) => chip.addEventListener('click', () => { $('node-username').value = chip.dataset.fillUser; }));
+    document.querySelectorAll('[data-fill-cred-user]').forEach((chip) => chip.addEventListener('click', () => { $('cred-username').value = chip.dataset.fillCredUser; }));
+    document.querySelectorAll('#node-form .seg-btn[data-auth-type]').forEach((btn) => btn.addEventListener('click', () => setNodeAuthType(btn.dataset.authType)));
+    document.querySelectorAll('#cred-auth-seg .seg-btn').forEach((btn) => btn.addEventListener('click', () => setCredAuthType(btn.dataset.credAuth)));
     $('node-credential-id').addEventListener('change', applyNodeCredentialUi);
-    $('node-cred-detach-btn').addEventListener('click', () => {
-      $('node-credential-id').value = '';
-      applyNodeCredentialUi();
-    });
-    $('node-save-as-cred').addEventListener('change', (e) => {
-      $('node-save-cred-extra').classList.toggle('hidden', !e.target.checked);
-    });
+    $('node-cred-detach-btn').addEventListener('click', () => { $('node-credential-id').value = ''; applyNodeCredentialUi(); });
+    $('node-save-as-cred').addEventListener('change', (e) => $('node-save-cred-extra').classList.toggle('hidden', !e.target.checked));
     $('creds-add-btn').addEventListener('click', () => openCredModal());
+    $('node-key-file').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('node-private-key').value = String(reader.result || ''); toast(`已读取私钥文件: ${file.name}`, 'success'); };
+      reader.readAsText(file);
+    });
     $('cred-key-file').addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
-        $('cred-private-key').value = String(reader.result || '');
-        toast(`已读取私钥文件: ${file.name}`, 'success');
-      };
+      reader.onload = () => { $('cred-private-key').value = String(reader.result || ''); toast(`已读取私钥文件: ${file.name}`, 'success'); };
       reader.readAsText(file);
     });
+
     $('cred-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = $('cred-id').value;
@@ -1642,11 +1856,7 @@
         }
         closeModal('cred-modal');
         await Promise.all([loadCredentials(), loadNodes()]);
-      } catch (err) {
-        toast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-      }
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
     });
 
     $('scripts-add-btn').addEventListener('click', () => openScriptModal());
@@ -1676,21 +1886,7 @@
         }
         closeModal('script-modal');
         await loadScripts();
-      } catch (err) {
-        toast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    $('node-key-file').addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        $('node-private-key').value = String(reader.result || '');
-        toast(`已读取私钥文件: ${file.name}`, 'success');
-      };
-      reader.readAsText(file);
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
     });
 
     $('node-test-btn').addEventListener('click', async () => {
@@ -1702,7 +1898,7 @@
       box.classList.remove('hidden');
       try {
         let res;
-        if (id && !payload.password && !payload.privateKey) {
+        if (id && !payload.password && !payload.privateKey && !payload.credentialId) {
           res = await api(`/api/nodes/${id}/check`, { method: 'POST' });
           if (!res.ok) throw new Error(res.error || '连接失败');
         } else {
@@ -1730,28 +1926,21 @@
           toast('节点已更新', 'success');
         } else {
           const data = await api('/api/nodes', { method: 'POST', body: payload });
-          if (data.node.nodeType === 'windows') {
-            toast('Windows / RDP 节点已添加', 'success');
-          } else if (data.node.status === 'online') {
-            toast('节点已添加并验证在线', 'success');
-          } else {
-            toast(`节点已保存，但 SSH 检测未通过：${data.node.lastError || '请检查网络与凭据'}`, 'warning', 5000);
-          }
+          if (data.node.nodeType === 'windows') toast('Windows / RDP 节点已添加', 'success');
+          else if (data.node.status === 'online') toast('节点已添加并验证在线', 'success');
+          else toast(`节点已保存，但 SSH 检测未通过：${data.node.lastError || '请检查转发机与凭据'}`, 'warning', 5000);
         }
         closeModal('node-modal');
-        await Promise.all([loadNodes(), loadCredentials()]);
-      } catch (err) {
-        toast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '保存节点';
-      }
+        await Promise.all([loadNodes(), loadCredentials(), loadGateways()]);
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; btn.textContent = '保存节点'; }
     });
 
+    $('rule-gateway-id').addEventListener('change', updateRulePreview);
     $('rule-node-id').addEventListener('change', () => {
       const nid = Number($('rule-node-id').value);
       const node = state.nodes.find((n) => n.id === nid);
       if (node) {
+        $('rule-gateway-id').value = String(node.gatewayId || defaultGatewayId());
         $('rule-target-host').value = node.host;
         if (!$('rule-name').value) {
           const p = $('rule-target-port').value;
@@ -1770,6 +1959,7 @@
       e.preventDefault();
       const id = $('rule-id').value;
       const payload = {
+        gatewayId: Number($('rule-gateway-id').value || defaultGatewayId()),
         nodeId: $('rule-node-id').value ? Number($('rule-node-id').value) : null,
         name: $('rule-name').value.trim(),
         protocol: $('rule-protocol').value,
@@ -1786,37 +1976,23 @@
         const res = id
           ? await api(`/api/rules/${id}`, { method: 'PUT', body: payload })
           : await api('/api/rules', { method: 'POST', body: payload });
-        if (res.warning) {
-          toast(`规则已保存，但启动异常：${res.warning}`, 'warning', 5000);
-        } else {
-          toast(id ? '转发规则已更新' : '转发规则已创建并生效', 'success');
-        }
+        if (res.warning) toast(res.warning, 'warning', 5000);
+        else toast(id ? '转发规则已更新' : '转发规则已创建并生效', 'success');
         closeModal('rule-modal');
-        await Promise.all([loadRules(), loadNodes()]);
-      } catch (err) {
-        toast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-      }
+        await Promise.all([loadRules(), loadNodes(), loadGateways()]);
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
     });
 
-    $('scan-rescan-btn').addEventListener('click', () => {
-      if (state.scanNodeId) openScanModal(state.scanNodeId);
-    });
-
+    $('scan-rescan-btn').addEventListener('click', () => { if (state.scanNodeId) openScanModal(state.scanNodeId); });
     $('ssh-scripts-toggle').addEventListener('click', () => {
-      const drawer = $('ssh-scripts-drawer');
-      const collapsed = drawer.classList.toggle('collapsed');
+      const collapsed = $('ssh-scripts-drawer').classList.toggle('collapsed');
       localStorage.setItem('ec2panel_ssh_drawer_collapsed', collapsed ? '1' : '0');
       setTimeout(() => { if (state.fitAddon) state.fitAddon.fit(); }, 60);
     });
     $('ssh-close-btn').addEventListener('click', () => closeWebSSH(true));
-    $('ssh-reconnect-btn').addEventListener('click', () => {
-      if (state.sshNodeId) openWebSSH(state.sshNodeId);
-    });
+    $('ssh-reconnect-btn').addEventListener('click', () => { if (state.sshNodeId) openWebSSH(state.sshNodeId); });
     $('ssh-fullscreen-btn').addEventListener('click', () => {
-      const box = $('ssh-modal-box');
-      const isFull = box.classList.toggle('fullscreen');
+      const isFull = $('ssh-modal-box').classList.toggle('fullscreen');
       $('ssh-fullscreen-btn').textContent = isFull ? '还原' : '全屏';
       setTimeout(() => { if (state.fitAddon) state.fitAddon.fit(); }, 80);
     });
@@ -1827,9 +2003,7 @@
         const data = await api('/api/system/detect-public-ip', { method: 'POST' });
         $('set-public-host').value = data.ip;
         toast(`已检测到公网 IP: ${data.ip}`, 'success');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
     $('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1846,25 +2020,17 @@
         toast('系统设置已保存', 'success');
         await loadOverview();
         renderTopology();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
     $('password-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const newPassword = $('pw-new').value;
       const confirm = $('pw-confirm').value;
-      if (newPassword && newPassword !== confirm) {
-        return toast('两次输入的新密码不一致', 'error');
-      }
+      if (newPassword && newPassword !== confirm) return toast('两次输入的新密码不一致', 'error');
       try {
         const data = await api('/api/auth/password', {
           method: 'POST',
-          body: {
-            currentPassword: $('pw-current').value,
-            newUsername: $('pw-username').value.trim(),
-            newPassword,
-          },
+          body: { currentPassword: $('pw-current').value, newUsername: $('pw-username').value.trim(), newPassword },
         });
         state.user = data.user;
         $('current-username').textContent = data.user.username;
@@ -1875,9 +2041,7 @@
         if (newPassword) $('init-cred-banner').classList.add('hidden');
         toast('账号安全设置已更新', 'success');
         loadSessions();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
     $('revoke-other-sessions').addEventListener('click', () => {
       confirmAction('注销其他设备', '确定要注销除当前浏览器外的所有登录会话吗？', async () => {
@@ -1887,7 +2051,7 @@
       });
     });
 
-    // Delegated click actions (supports both HTML buttons and SVG topology nodes)
+    // Delegated click handler
     document.body.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-action]');
       if (!btn || btn.tagName === 'INPUT') return;
@@ -1895,7 +2059,43 @@
       const id = Number(btn.dataset.id);
 
       try {
-        if (action === 'node-check') {
+        if (action === 'gw-edit') {
+          const gw = state.gateways.find((g) => g.id === id);
+          if (gw) openGwModal(gw);
+        } else if (action === 'gw-delete') {
+          const gw = state.gateways.find((g) => g.id === id);
+          if (!gw) return;
+          confirmAction('删除转发机', `确定删除转发机「${gw.name}」吗？其下属转发规则会被删除，内网节点会迁移到本机网关保留。`, async () => {
+            await api(`/api/gateways/${id}`, { method: 'DELETE' });
+            toast('转发机已删除', 'success');
+            await Promise.all([loadGateways(), loadNodes(), loadRules()]);
+          });
+        } else if (action === 'gw-reset-token') {
+          const gw = state.gateways.find((g) => g.id === id);
+          if (!gw) return;
+          confirmAction('生成/重置配对命令', `将为「${gw.name}」生成新的 Agent Token 并断开旧连接，确定继续吗？`, async () => {
+            const res = await api(`/api/gateways/${id}/reset-token`, { method: 'POST' });
+            await loadGateways();
+            showAgentInstallModal(gw.name, res.installCommand);
+          });
+        } else if (action === 'gw-add-node') {
+          openNodeModal(null, id);
+        } else if (action === 'gw-view-nodes') {
+          $('nodes-filter-gw').value = String(id);
+          renderNodes();
+          switchTab('nodes');
+        } else if (action === 'gw-view-rules') {
+          $('rules-filter-gw').value = String(id);
+          renderRules();
+          switchTab('rules');
+        } else if (action === 'sg-copy-gw') {
+          const g = (state.exposedPorts?.byGateway || []).find((x) => Number(x.gatewayId) === id);
+          if (!g) return;
+          const parts = [];
+          if (g.tcp.length) parts.push(`TCP: ${g.tcp.join(', ')}`);
+          if (g.udp.length) parts.push(`UDP: ${g.udp.join(', ')}`);
+          copyText(parts.join('\n'), `已复制「${g.gatewayName}」安全组端口`);
+        } else if (action === 'node-check') {
           btn.disabled = true;
           const res = await api(`/api/nodes/${id}/check`, { method: 'POST' });
           toast(res.ok ? '节点在线，指标已更新' : `检测失败：${res.error}`, res.ok ? 'success' : 'error');
@@ -1909,7 +2109,7 @@
           confirmAction('删除内网节点', `确定删除节点「${node.name}」吗？（已创建的转发规则会保留并转为手动目标）`, async () => {
             await api(`/api/nodes/${id}`, { method: 'DELETE' });
             toast('节点已删除', 'success');
-            await Promise.all([loadNodes(), loadRules()]);
+            await Promise.all([loadNodes(), loadRules(), loadGateways()]);
           });
         } else if (action === 'node-ssh') {
           openWebSSH(id);
@@ -1917,35 +2117,37 @@
           openScanModal(id);
         } else if (action === 'node-quick-ssh') {
           const res = await api('/api/rules/quick-ssh', { method: 'POST', body: { nodeId: id } });
+          const pub = res.rule?.gatewayPublicHost || gatewayPublicHost(res.rule?.gatewayId);
           if (res.alreadyExists) {
-            toast(`已存在 SSH 转发规则：公网端口 ${res.rule.listenPort}`, 'info');
+            toast(`已存在 SSH 转发规则：${pub}:${res.rule.listenPort}`, 'info');
           } else if (res.ok) {
-            const cmd = `ssh -p ${res.rule.listenPort} ${res.rule.nodeUsername || 'ubuntu'}@${effectivePublicHost()}`;
+            const cmd = `ssh -p ${res.rule.listenPort} ${res.rule.nodeUsername || 'ubuntu'}@${pub}`;
             copyText(cmd, `已创建 SSH 转发并复制命令: :${res.rule.listenPort}`);
           } else {
-            toast(`创建成功但启动失败：${res.error}`, 'warning');
+            toast(`创建成功但启动异常：${res.error}`, 'warning');
           }
-          await Promise.all([loadRules(), loadNodes()]);
+          await Promise.all([loadRules(), loadNodes(), loadGateways()]);
         } else if (action === 'node-quick-rdp' || action === 'node-add-rdp-or-copy') {
           const node = state.nodes.find((n) => n.id === id);
           if (!node) return;
-          const existing = state.rules.find((r) => (r.nodeId === id || r.targetHost === node.host) && Number(r.targetPort) === Number(node.sshPort || 3389));
+          const existing = state.rules.find((r) => (r.nodeId === id || (Number(r.gatewayId) === Number(node.gatewayId) && r.targetHost === node.host)) && Number(r.targetPort) === Number(node.sshPort || 3389));
           if (existing) {
-            const addr = `${effectivePublicHost()}:${existing.listenPort}`;
+            const addr = `${existing.gatewayPublicHost || gatewayPublicHost(existing.gatewayId)}:${existing.listenPort}`;
             copyText(addr, `已复制远程桌面地址：${addr}`);
             return;
           }
           const res = await api('/api/rules/quick-rdp', { method: 'POST', body: { nodeId: id } });
+          const pub = res.rule?.gatewayPublicHost || gatewayPublicHost(res.rule?.gatewayId);
           if (res.ok) {
-            const addr = `${effectivePublicHost()}:${res.rule.listenPort}`;
+            const addr = `${pub}:${res.rule.listenPort}`;
             copyText(addr, `已创建 RDP 转发并复制地址：${addr}`);
           } else {
-            toast(`创建成功但启动失败：${res.error}`, 'warning');
+            toast(`创建成功但启动异常：${res.error}`, 'warning');
           }
-          await Promise.all([loadRules(), loadNodes()]);
+          await Promise.all([loadRules(), loadNodes(), loadGateways()]);
         } else if (action === 'node-add-rule') {
           const node = state.nodes.find((n) => n.id === id);
-          if (node) openRuleModal(null, { nodeId: node.id, targetHost: node.host, name: `${node.name} 转发` });
+          if (node) openRuleModal(null, { gatewayId: node.gatewayId, nodeId: node.id, targetHost: node.host, name: `${node.name} 转发` });
         } else if (action === 'scan-forward') {
           const nodeId = Number(btn.dataset.nodeId);
           const node = state.nodes.find((n) => n.id === nodeId);
@@ -1954,6 +2156,7 @@
           const svc = btn.dataset.service;
           closeModal('scan-modal');
           openRuleModal(null, {
+            gatewayId: node?.gatewayId,
             nodeId,
             targetHost: node?.host || '',
             targetPort: port,
@@ -1964,7 +2167,7 @@
         } else if (action === 'rule-copy') {
           const rule = state.rules.find((r) => r.id === id);
           if (!rule) return;
-          const pub = effectivePublicHost();
+          const pub = rule.gatewayPublicHost || gatewayPublicHost(rule.gatewayId);
           let text = `${pub}:${rule.listenPort}`;
           if (rule.targetPort === 22 && rule.protocol !== 'udp') {
             text = `ssh -p ${rule.listenPort} ${rule.nodeUsername || 'ubuntu'}@${pub}`;
@@ -1985,7 +2188,7 @@
           await loadRules();
         } else if (action === 'rule-restart') {
           const res = await api(`/api/rules/${id}/restart`, { method: 'POST' });
-          toast(res.warning ? `重启异常：${res.warning}` : '规则已重启', res.warning ? 'warning' : 'success');
+          toast(res.warning ? res.warning : '规则已重启', res.warning ? 'warning' : 'success');
           await loadRules();
         } else if (action === 'rule-edit') {
           const rule = state.rules.find((r) => r.id === id);
@@ -1996,7 +2199,7 @@
           confirmAction('删除转发规则', `确定删除「${rule.name}」(:${rule.listenPort} → ${rule.targetHost}:${rule.targetPort}) 吗？`, async () => {
             await api(`/api/rules/${id}`, { method: 'DELETE' });
             toast('规则已删除', 'success');
-            await Promise.all([loadRules(), loadNodes()]);
+            await Promise.all([loadRules(), loadNodes(), loadGateways()]);
           });
         } else if (action === 'cred-edit') {
           const cred = state.credentials.find((c) => c.id === id);
@@ -2048,7 +2251,7 @@
         const id = Number(inp.dataset.id);
         try {
           const res = await api(`/api/rules/${id}/toggle`, { method: 'POST', body: { enabled: inp.checked } });
-          if (res.warning) toast(`启动异常：${res.warning}`, 'warning', 4500);
+          if (res.warning) toast(res.warning, 'warning', 4500);
           else toast(inp.checked ? '转发已启动' : '转发已停止', 'success');
           await loadRules();
         } catch (err) {

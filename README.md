@@ -15,34 +15,38 @@
 - **FinalShell 风格 Web SSH 快捷脚本**：内置本地托管 `xterm.js` 终端 + 右侧可折叠「快捷命令」面板，预置 10 个常用运维脚本（系统信息、监听端口、Top 进程、BBR、Docker 等），支持自定义多行脚本、搜索、自动回车/仅填入切换与高危命令二次确认。
 - **安全与体验**：深色 / 浅色双主题、全表单密码显隐小眼睛切换、`scrypt` 加盐管理员密码、登录限速、活跃会话管理、审计日志、无敏感凭据配置导出。
 
-## 🚀 一键部署（公网 EC2 · 零交互全自动）
+## 🚀 一键部署（Master 总控 + Relay Agent 多网关）
 
-在一台全新的 **Debian / Ubuntu / Amazon Linux 2 & 2023 / CentOS / RHEL / Rocky / AlmaLinux** 机器上直接执行（自动安装 Node.js 22、拉取代码、生成随机账号密码、配置 `systemd` 开机自启并在末尾打印访问信息）：
+### 1. 部署总控面板 Master（第 5 台独立管理机，推荐绑定域名 + 自动 HTTPS）
+
+提前把域名（如 `panel.example.com`）A 记录解析到总控机器公网 IP，并放行 `TCP 80 & 443`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo env DOMAIN=panel.example.com bash
+```
+
+（会自动安装 **Node.js 22 + Caddy**，自动申请/续期 Let's Encrypt SSL 证书，隐藏 `8899` 端口并输出 `https://panel.example.com` 与随机账号密码！）
+
+暂不绑定域名、直接用 IP + 端口部署：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo bash
 ```
 
-自定义监听端口：
+### 2. 接入 4 台公网转发机（Relay Agent）
+
+登录总控面板 → **「转发机」→「+ 添加转发机」**，面板会自动生成一条专属一键命令：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo env PORT=9000 bash
+curl -fsSL https://panel.example.com/agent-install.sh | sudo env MASTER_URL="https://panel.example.com" AGENT_TOKEN="<token>" bash
 ```
 
-> 重复执行同一命令会自动**无损升级代码**，保留原有的数据库、节点、转发规则和账号密码。
+Agent 通过加密 WSS 主动反向连接总控：
+- 转发机**无需开放任何管理端口**，只需在 AWS 安全组放行业务转发端口。
+- 转发规则本地缓存，**即使总控重启或维护，转发流量与 RDP/SSH 依然不断线**。
+- 不同转发机之间的监听端口**互不冲突**（每台都可以独立转发 `13389` / `10022`）。
 
-或手动克隆安装：
-
-```bash
-git clone https://github.com/obace/ec2-forward-panel.git
-cd ec2-forward-panel
-sudo bash install.sh
-```
-
-部署完成后：
-1. 复制终端输出的 **访问地址 (`http://<公网IP>:<端口>`)、随机账号、随机密码**（或手动克隆安装时查看 `data/init-credentials.txt`）。
-2. 在 **AWS EC2 安全组** 入站规则中放行面板端口（默认 `TCP 8899`）及后续创建的公网转发端口（建议一次放行一段端口，如 `10000-10100`）。
-3. 浏览器登录控制台，建议第一时间在「系统设置」中修改账号密码。
+> 重复执行 `deploy.sh` 会自动**无损升级代码**，保留原有的数据库、转发机、节点、规则和账号密码。
 
 ## 🛠️ 本地开发与测试
 

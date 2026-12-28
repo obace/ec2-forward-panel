@@ -18,6 +18,8 @@ module.exports = {
   INIT_CRED_PATH: path.join(DATA_DIR, 'init-credentials.txt'),
   HOST: process.env.HOST || '0.0.0.0',
   PORT: Number(process.env.PORT || 8899),
+  PUBLIC_URL: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+  AGENT_VERSION: '2.0.0',
   SESSION_COOKIE: 'ec2panel_sid',
   SESSION_TTL_MS: Number(process.env.SESSION_TTL_HOURS || 168) * 3600 * 1000, // default 7 days
   UDP_SESSION_TIMEOUT_MS: Number(process.env.UDP_TIMEOUT_SEC || 60) * 1000,

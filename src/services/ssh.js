@@ -39,23 +39,24 @@ const KNOWN_SERVICES = {
 function buildConnectConfig(node, timeoutMs = 10000) {
   const cfg = {
     host: node.host,
-    port: Number(node.ssh_port || 22),
+    port: Number(node.ssh_port ?? node.sshPort ?? 22),
     username: node.username || 'ubuntu',
     readyTimeout: timeoutMs,
     keepaliveInterval: 15000,
     keepaliveCountMax: 3,
   };
 
-  if (node.auth_type === 'key') {
-    const privateKey = decryptSecret(node.private_key_enc);
+  const authType = node.auth_type ?? node.authType ?? 'password';
+  if (authType === 'key') {
+    const privateKey = node.privateKey !== undefined ? node.privateKey : decryptSecret(node.private_key_enc);
     if (!privateKey) {
       throw new Error('该节点未配置 SSH 私钥');
     }
     cfg.privateKey = privateKey;
-    const passphrase = decryptSecret(node.passphrase_enc);
+    const passphrase = node.passphrase !== undefined ? node.passphrase : decryptSecret(node.passphrase_enc);
     if (passphrase) cfg.passphrase = passphrase;
   } else {
-    const password = decryptSecret(node.password_enc);
+    const password = node.password !== undefined ? node.password : decryptSecret(node.password_enc);
     if (!password) {
       throw new Error('该节点未配置 SSH 密码');
     }

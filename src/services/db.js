@@ -134,6 +134,23 @@ function initDb() {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS gateways (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      region TEXT DEFAULT '',
+      public_host TEXT DEFAULT '',
+      local_ip TEXT DEFAULT '',
+      is_local INTEGER NOT NULL DEFAULT 0,
+      token_hash TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'offline',
+      agent_version TEXT DEFAULT '',
+      last_seen_at INTEGER DEFAULT 0,
+      last_metrics_json TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS nodes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -145,6 +162,7 @@ function initDb() {
       private_key_enc TEXT DEFAULT '',
       passphrase_enc TEXT DEFAULT '',
       credential_id INTEGER,
+      gateway_id INTEGER,
       node_type TEXT NOT NULL DEFAULT 'linux',
       tags TEXT DEFAULT '',
       notes TEXT DEFAULT '',
@@ -173,6 +191,7 @@ function initDb() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       node_id INTEGER,
+      gateway_id INTEGER,
       protocol TEXT NOT NULL DEFAULT 'tcp',
       listen_host TEXT NOT NULL DEFAULT '0.0.0.0',
       listen_port INTEGER NOT NULL,
@@ -218,13 +237,40 @@ function initDb() {
 }
 
 function runMigrations() {
-  const cols = db.prepare('PRAGMA table_info(nodes)').all().map((c) => c.name);
-  if (!cols.includes('credential_id')) {
+  const nodeCols = db.prepare('PRAGMA table_info(nodes)').all().map((c) => c.name);
+  if (!nodeCols.includes('credential_id')) {
     db.exec('ALTER TABLE nodes ADD COLUMN credential_id INTEGER');
   }
-  if (!cols.includes('node_type')) {
+  if (!nodeCols.includes('node_type')) {
     db.exec("ALTER TABLE nodes ADD COLUMN node_type TEXT NOT NULL DEFAULT 'linux'");
   }
+  if (!nodeCols.includes('gateway_id')) {
+    db.exec('ALTER TABLE nodes ADD COLUMN gateway_id INTEGER');
+  }
+
+  const ruleCols = db.prepare('PRAGMA table_info(rules)').all().map((c) => c.name);
+  if (!ruleCols.includes('gateway_id')) {
+    db.exec('ALTER TABLE rules ADD COLUMN gateway_id INTEGER');
+  }
+
+  // Ensure default local gateway exists so existing single-node setups migrate seamlessly
+  let localGw = db.prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
+  if (!localGw) {
+    const now = Date.now();
+    const res = db
+      .prepare(
+        `INSERT INTO gateways (name, region, public_host, is_local, status, notes, created_at, updated_at)
+         VALUES (?, '', '', 1, 'online', '总控面板本机（可直接转发，也可仅作管理使用）', ?, ?)`
+      )
+      .run('本机网关 (Master)', now, now);
+    localGw = { id: Number(res.lastInsertRowid) };
+  }
+
+  // Attach any legacy unassigned nodes/rules to the local gateway
+  db.prepare('UPDATE nodes SET gateway_id = ? WHERE gateway_id IS NULL').run(localGw.id);
+  db.prepare('UPDATE rules SET gateway_id = ? WHERE gateway_id IS NULL').run(localGw.id);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_nodes_gateway_id ON nodes(gateway_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_rules_gateway_id ON rules(gateway_id)');
 }
 
 function ensureDefaultSettings() {

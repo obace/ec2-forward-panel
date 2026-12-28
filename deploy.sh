@@ -9,8 +9,9 @@ set -Eeuo pipefail
 #    curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo bash
 #
 #  可选环境变量:
-#    PORT=9000           指定面板端口（默认 8899，若被占用则自动随机分配）
-#    INSTALL_DIR=/opt/.. 指定安装目录（默认 /opt/ec2-forward-panel）
+#    DOMAIN=panel.xxx.com  绑定域名并自动安装 Caddy 申请/续期 HTTPS 证书（推荐！）
+#    PORT=9000             指定面板内部监听端口（默认 8899）
+#    INSTALL_DIR=/opt/..   指定安装目录（默认 /opt/ec2-forward-panel）
 # ==============================================================================
 
 REPO_OWNER="${REPO_OWNER:-obace}"
@@ -20,6 +21,7 @@ TARBALL_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/
 INSTALL_DIR="${INSTALL_DIR:-/opt/ec2-forward-panel}"
 SERVICE_NAME="ec2-forward-panel"
 REQUESTED_PORT="${PORT:-8899}"
+DOMAIN="${DOMAIN:-}"
 TOTAL_STEPS=6
 START_TS="$(date +%s)"
 
@@ -230,15 +232,58 @@ ensure_node22() {
   ok "Node.js $(node -v) 安装完成"
 }
 
+install_caddy() {
+  if ! command -v caddy >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg >/dev/null 2>&1 || true
+      curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg >/dev/null 2>&1
+      curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+      apt-get update -qq >/dev/null 2>&1
+      apt-get install -y -qq caddy >/dev/null 2>&1
+    elif command -v dnf >/dev/null 2>&1; then
+      dnf install -y -q 'dnf-command(copr)' >/dev/null 2>&1 || true
+      dnf copr enable -y @caddy/caddy >/dev/null 2>&1 || true
+      dnf install -y -q caddy >/dev/null 2>&1
+    elif command -v yum >/dev/null 2>&1; then
+      yum install -y -q yum-plugin-copr >/dev/null 2>&1 || true
+      yum copr enable -y @caddy/caddy >/dev/null 2>&1 || true
+      yum install -y -q caddy >/dev/null 2>&1
+    else
+      fail "无法自动安装 Caddy，请手动安装 Caddy 并反代 127.0.0.1:${FINAL_PORT}"
+    fi
+  fi
+  cat > /etc/caddy/Caddyfile <<EOF
+${DOMAIN} {
+    reverse_proxy 127.0.0.1:${FINAL_PORT}
+}
+EOF
+  systemctl enable caddy >/dev/null 2>&1 || true
+  systemctl restart caddy
+  ok "Caddy 已配置域名 ${DOMAIN}（自动申请/续期 HTTPS 证书）"
+}
+
 open_local_firewall() {
   local port="$1"
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
-    ufw allow "${port}/tcp" >/dev/null 2>&1 || true
-    ok "已在 ufw 防火墙放行 TCP ${port}"
+    if [ -n "${DOMAIN}" ]; then
+      ufw allow 80/tcp >/dev/null 2>&1 || true
+      ufw allow 443/tcp >/dev/null 2>&1 || true
+      ok "已在 ufw 防火墙放行 TCP 80 / 443"
+    else
+      ufw allow "${port}/tcp" >/dev/null 2>&1 || true
+      ok "已在 ufw 防火墙放行 TCP ${port}"
+    fi
   elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --permanent --add-port="${port}/tcp" >/dev/null 2>&1 || true
-    firewall-cmd --reload >/dev/null 2>&1 || true
-    ok "已在 firewalld 放行 TCP ${port}"
+    if [ -n "${DOMAIN}" ]; then
+      firewall-cmd --permanent --add-service=http >/dev/null 2>&1 || true
+      firewall-cmd --permanent --add-service=https >/dev/null 2>&1 || true
+      firewall-cmd --reload >/dev/null 2>&1 || true
+      ok "已在 firewalld 放行 HTTP(80) / HTTPS(443)"
+    else
+      firewall-cmd --permanent --add-port="${port}/tcp" >/dev/null 2>&1 || true
+      firewall-cmd --reload >/dev/null 2>&1 || true
+      ok "已在 firewalld 放行 TCP ${port}"
+    fi
   fi
 }
 
@@ -318,19 +363,28 @@ else
   fi
 fi
 
+BIND_HOST="0.0.0.0"
+EXTRA_ENV=""
+if [ -n "${DOMAIN}" ]; then
+  BIND_HOST="127.0.0.1"
+  EXTRA_ENV=$'TRUST_PROXY=1\nPUBLIC_URL=https://'"${DOMAIN}"
+fi
+
 if [ "${IS_UPGRADE}" -eq 0 ]; then
   GEN_USER="${ADMIN_USER:-rg_$(rand_alnum 6)}"
   GEN_PASS="${ADMIN_PASS:-$(rand_password 18)}"
   cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=0.0.0.0
+HOST=${BIND_HOST}
 PORT=${FINAL_PORT}
+${EXTRA_ENV}
 ADMIN_USER=${GEN_USER}
 ADMIN_PASS=${GEN_PASS}
 EOF
 else
   cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=0.0.0.0
+HOST=${BIND_HOST}
 PORT=${FINAL_PORT}
+${EXTRA_ENV}
 EOF
 fi
 chmod 600 "${INSTALL_DIR}/.env"
@@ -383,23 +437,33 @@ fi
 # Strip initial plaintext ADMIN_USER/ADMIN_PASS from .env after DB user is created
 if [ "${IS_UPGRADE}" -eq 0 ]; then
   cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=0.0.0.0
+HOST=${BIND_HOST}
 PORT=${FINAL_PORT}
+${EXTRA_ENV}
 EOF
   chmod 600 "${INSTALL_DIR}/.env"
 fi
 
+if [ -n "${DOMAIN}" ]; then
+  install_caddy
+fi
+
 open_local_firewall "${FINAL_PORT}"
 PUBLIC_IP="$(detect_public_ip)"
+ACCESS_URL="http://${PUBLIC_IP}:${FINAL_PORT}"
+[ -n "${DOMAIN}" ] && ACCESS_URL="https://${DOMAIN}"
 ELAPSED="$(( $(date +%s) - START_TS ))"
 ok "健康检查通过，部署耗时 ${ELAPSED}s"
 
 # ---- Pretty Summary Box ------------------------------------------------------
 echo ""
 printf "  %s╭────────────────────────────────────────────────────────────%s\n" "${C_BLUE}" "${C_RESET}"
-printf "  %s│%s  %s✓  RelayGate 部署成功！%s  %s(总耗时 %ss)%s\n" "${C_BLUE}" "${C_RESET}" "${C_GREEN}${C_BOLD}" "${C_RESET}" "${C_DIM}" "${ELAPSED}" "${C_RESET}"
+printf "  %s│%s  %s✓  RelayGate 总控面板部署成功！%s  %s(总耗时 %ss)%s\n" "${C_BLUE}" "${C_RESET}" "${C_GREEN}${C_BOLD}" "${C_RESET}" "${C_DIM}" "${ELAPSED}" "${C_RESET}"
 printf "  %s├────────────────────────────────────────────────────────────%s\n" "${C_BLUE}" "${C_RESET}"
-box_line "访问地址" "http://${PUBLIC_IP}:${FINAL_PORT}" "${C_CYAN}"
+box_line "访问地址" "${ACCESS_URL}" "${C_CYAN}"
+if [ -n "${DOMAIN}" ]; then
+  box_line "HTTPS 证书" "Caddy 自动签发 / 自动续期 (Let's Encrypt)" "${C_GREEN}"
+fi
 if [ "${IS_UPGRADE}" -eq 0 ]; then
   box_line "登录账号" "${GEN_USER}" "${C_GREEN}"
   box_line "登录密码" "${GEN_PASS}" "${C_YELLOW}"
@@ -415,8 +479,12 @@ printf "  %s│%s    重启服务  %ssystemctl restart %s%s\n" "${C_BLUE}" "${C_
 printf "  %s│%s    实时日志  %sjournalctl -u %s -f%s\n" "${C_BLUE}" "${C_RESET}" "${C_CYAN}" "${SERVICE_NAME}" "${C_RESET}"
 printf "  %s╰────────────────────────────────────────────────────────────%s\n" "${C_BLUE}" "${C_RESET}"
 echo ""
-printf "  %s提示:%s 1. 请在云厂商/AWS 安全组入站规则中放行 %sTCP %s%s（以及后续转发端口）。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${FINAL_PORT}" "${C_RESET}"
+if [ -n "${DOMAIN}" ]; then
+  printf "  %s提示:%s 1. 请确认域名 %s%s%s 已解析到 %s，并在 AWS 安全组放行 %sTCP 80 & 443%s。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${DOMAIN}" "${C_RESET}" "${PUBLIC_IP}" "${C_BOLD}" "${C_RESET}"
+else
+  printf "  %s提示:%s 1. 请在云厂商/AWS 安全组入站规则中放行 %sTCP %s%s（如需 HTTPS 可传 DOMAIN=域名）。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${FINAL_PORT}" "${C_RESET}"
+fi
 if [ "${IS_UPGRADE}" -eq 0 ]; then
-  printf "        2. 请立即保存上方随机账号密码，登录后可在「系统设置」中修改。\n"
+  printf "        2. 请立即保存上方随机账号密码，登录后可在「系统设置」修改，并在「转发机」添加公网节点。\n"
 fi
 echo ""

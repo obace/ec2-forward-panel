@@ -5,6 +5,7 @@ const { getDb, logAudit } = require('../services/db');
 const { encryptSecret } = require('../services/crypto');
 const { getClientIp, requireAuth } = require('../services/auth');
 const { fetchNodeMetrics, scanNodePorts } = require('../services/ssh');
+const agentHub = require('../services/agentHub');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -14,12 +15,27 @@ function getCredentialMap() {
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-function serializeNode(row, ruleCountMap = new Map(), credMap = new Map()) {
+function getGatewayMap() {
+  const rows = getDb().prepare('SELECT id, name, public_host, is_local, status FROM gateways').all();
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+function getDefaultGatewayId() {
+  const db = getDb();
+  const remote = db.prepare('SELECT id FROM gateways WHERE is_local = 0 ORDER BY id ASC LIMIT 1').get();
+  if (remote) return remote.id;
+  const local = db.prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
+  return local ? local.id : 1;
+}
+
+function serializeNode(row, ruleCountMap = new Map(), credMap = new Map(), gwMap = new Map()) {
   let metrics = null;
   if (row.last_metrics_json) {
     try { metrics = JSON.parse(row.last_metrics_json); } catch (_) {}
   }
   const credId = row.credential_id ? Number(row.credential_id) : null;
+  const gwId = row.gateway_id ? Number(row.gateway_id) : null;
+  const gw = gwId ? gwMap.get(gwId) : null;
   const nodeType = row.node_type === 'windows' || Number(row.ssh_port) === 3389 ? 'windows' : 'linux';
   return {
     id: row.id,
@@ -31,6 +47,10 @@ function serializeNode(row, ruleCountMap = new Map(), credMap = new Map()) {
     authType: row.auth_type,
     credentialId: credId,
     credentialName: credId ? (credMap.get(credId) || null) : null,
+    gatewayId: gwId,
+    gatewayName: gw ? gw.name : null,
+    gatewayPublicHost: gw ? (gw.public_host || '') : '',
+    gatewayIsLocal: gw ? Boolean(gw.is_local) : true,
     hasPassword: Boolean(row.password_enc),
     hasPrivateKey: Boolean(row.private_key_enc),
     hasPassphrase: Boolean(row.passphrase_enc),
@@ -59,7 +79,11 @@ function validateNodeInput(body, isUpdate = false) {
   const nodeType = rawType === 'windows' ? 'windows' : (rawType === 'linux' ? 'linux' : (Number(rawPort) === 3389 ? 'windows' : 'linux'));
   const sshPort = Number(rawPort ?? (nodeType === 'windows' ? 3389 : 22));
   const credentialId = body?.credentialId ? Number(body.credentialId) : null;
+  const gatewayId = body?.gatewayId ? Number(body.gatewayId) : getDefaultGatewayId();
   let cred = null;
+
+  const gw = getDb().prepare('SELECT id FROM gateways WHERE id = ?').get(gatewayId);
+  if (!gw) return { error: '所选转发机（网关）不存在' };
 
   if (credentialId && nodeType !== 'windows') {
     cred = resolveCredentialRow(credentialId);
@@ -99,6 +123,7 @@ function validateNodeInput(body, isUpdate = false) {
       username,
       authType: nodeType === 'windows' ? 'password' : authType,
       credentialId: cred ? cred.id : null,
+      gatewayId,
       credRow: cred,
       password: body?.password !== undefined ? String(body.password) : undefined,
       privateKey: body?.privateKey !== undefined ? String(body.privateKey) : undefined,
@@ -112,6 +137,35 @@ function validateNodeInput(body, isUpdate = false) {
   };
 }
 
+async function execFetchMetrics(gatewayId, nodeObj) {
+  const gw = getDb().prepare('SELECT * FROM gateways WHERE id = ?').get(Number(gatewayId));
+  if (!gw || gw.is_local) {
+    return fetchNodeMetrics(nodeObj);
+  }
+  const plainNode = nodeObj.password !== undefined || nodeObj.privateKey !== undefined
+    ? {
+        host: nodeObj.host,
+        sshPort: Number(nodeObj.ssh_port ?? nodeObj.sshPort ?? 22),
+        username: nodeObj.username || 'root',
+        authType: nodeObj.auth_type ?? nodeObj.authType ?? 'password',
+        password: nodeObj.password || '',
+        privateKey: nodeObj.privateKey || '',
+        passphrase: nodeObj.passphrase || '',
+      }
+    : agentHub.buildPlainNodeForAgent(nodeObj);
+  return agentHub.sendRpc(gw.id, 'node.check', { node: plainNode }, 15000);
+}
+
+async function execScanPorts(gatewayId, nodeRow) {
+  const gw = getDb().prepare('SELECT * FROM gateways WHERE id = ?').get(Number(gatewayId));
+  if (!gw || gw.is_local) {
+    return scanNodePorts(nodeRow);
+  }
+  const plainNode = agentHub.buildPlainNodeForAgent(nodeRow);
+  const res = await agentHub.sendRpc(gw.id, 'node.scan_ports', { node: plainNode }, 15000);
+  return res.ports || [];
+}
+
 async function refreshNodeStatus(nodeRow) {
   if (nodeRow.node_type === 'windows') {
     return { ok: true, skipped: true, status: 'rdp' };
@@ -119,7 +173,7 @@ async function refreshNodeStatus(nodeRow) {
   const db = getDb();
   const now = Date.now();
   try {
-    const metrics = await fetchNodeMetrics(nodeRow);
+    const metrics = await execFetchMetrics(nodeRow.gateway_id, nodeRow);
     db.prepare(
       'UPDATE nodes SET status = ?, last_error = ?, last_checked_at = ?, last_metrics_json = ?, updated_at = ? WHERE id = ?'
     ).run('online', '', now, JSON.stringify(metrics), now, nodeRow.id);
@@ -134,11 +188,12 @@ async function refreshNodeStatus(nodeRow) {
 
 router.get('/', (req, res) => {
   const db = getDb();
-  const nodes = db.prepare('SELECT * FROM nodes ORDER BY id ASC').all();
+  const nodes = db.prepare('SELECT * FROM nodes ORDER BY gateway_id ASC, id ASC').all();
   const counts = db.prepare('SELECT node_id, COUNT(*) AS cnt FROM rules WHERE node_id IS NOT NULL GROUP BY node_id').all();
   const map = new Map(counts.map((c) => [c.node_id, c.cnt]));
   const credMap = getCredentialMap();
-  res.json({ nodes: nodes.map((n) => serializeNode(n, map, credMap)) });
+  const gwMap = getGatewayMap();
+  res.json({ nodes: nodes.map((n) => serializeNode(n, map, credMap, gwMap)) });
 });
 
 router.get('/:id', (req, res) => {
@@ -146,7 +201,7 @@ router.get('/:id', (req, res) => {
   const row = getDb().prepare('SELECT * FROM nodes WHERE id = ?').get(id);
   if (!row) return res.status(404).json({ error: '节点不存在' });
   const cnt = getDb().prepare('SELECT COUNT(*) AS cnt FROM rules WHERE node_id = ?').get(id)?.cnt || 0;
-  res.json({ node: serializeNode(row, new Map([[id, cnt]]), getCredentialMap()) });
+  res.json({ node: serializeNode(row, new Map([[id, cnt]]), getCredentialMap(), getGatewayMap()) });
 });
 
 router.post('/test-draft', async (req, res) => {
@@ -169,7 +224,7 @@ router.post('/test-draft', async (req, res) => {
       : '',
   };
   try {
-    const metrics = await fetchNodeMetrics(mockNode);
+    const metrics = await execFetchMetrics(d.gatewayId, mockNode);
     res.json({ ok: true, metrics });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
@@ -199,7 +254,6 @@ router.post('/', async (req, res) => {
     if (!privateKeyEnc) return res.status(400).json({ error: '所选凭据模板不含私钥，请提供私钥' });
   }
 
-  // Optionally save manual credentials into the reusable credentials vault
   if (!credentialId && d.saveAsCredential) {
     const credName = d.credentialName || `${d.username} (${d.authType === 'key' ? '私钥' : '密码'})`;
     let isDefault = d.credentialIsDefault;
@@ -227,8 +281,8 @@ router.post('/', async (req, res) => {
   const initialStatus = d.nodeType === 'windows' ? 'rdp' : 'unknown';
   const result = db
     .prepare(
-      `INSERT INTO nodes (name, host, ssh_port, username, auth_type, password_enc, private_key_enc, passphrase_enc, credential_id, node_type, tags, notes, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO nodes (name, host, ssh_port, username, auth_type, password_enc, private_key_enc, passphrase_enc, credential_id, gateway_id, node_type, tags, notes, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       d.name,
@@ -240,6 +294,7 @@ router.post('/', async (req, res) => {
       privateKeyEnc,
       passphraseEnc,
       credentialId,
+      d.gatewayId,
       d.nodeType,
       d.tags,
       d.notes,
@@ -262,7 +317,7 @@ router.post('/', async (req, res) => {
     await refreshNodeStatus(nodeRow);
   }
   const updated = db.prepare('SELECT * FROM nodes WHERE id = ?').get(result.lastInsertRowid);
-  res.status(201).json({ node: serializeNode(updated, new Map(), getCredentialMap()) });
+  res.status(201).json({ node: serializeNode(updated, new Map(), getCredentialMap(), getGatewayMap()) });
 });
 
 router.put('/:id', async (req, res) => {
@@ -318,8 +373,8 @@ router.put('/:id', async (req, res) => {
 
   const nextStatus = d.nodeType === 'windows' ? 'rdp' : (existing.status === 'rdp' ? 'unknown' : existing.status);
   db.prepare(
-    `UPDATE nodes SET name=?, host=?, ssh_port=?, username=?, auth_type=?, password_enc=?, private_key_enc=?, passphrase_enc=?, credential_id=?, node_type=?, status=?, tags=?, notes=?, updated_at=? WHERE id=?`
-  ).run(d.name, d.host, d.sshPort, d.username, d.authType, passwordEnc, privateKeyEnc, passphraseEnc, credentialId || null, d.nodeType, nextStatus, d.tags, d.notes, Date.now(), id);
+    `UPDATE nodes SET name=?, host=?, ssh_port=?, username=?, auth_type=?, password_enc=?, private_key_enc=?, passphrase_enc=?, credential_id=?, gateway_id=?, node_type=?, status=?, tags=?, notes=?, updated_at=? WHERE id=?`
+  ).run(d.name, d.host, d.sshPort, d.username, d.authType, passwordEnc, privateKeyEnc, passphraseEnc, credentialId || null, d.gatewayId, d.nodeType, nextStatus, d.tags, d.notes, Date.now(), id);
 
   logAudit('node.update', {
     target: `${d.name} (${d.host})`,
@@ -329,7 +384,7 @@ router.put('/:id', async (req, res) => {
 
   const updated = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id);
   const cnt = db.prepare('SELECT COUNT(*) AS cnt FROM rules WHERE node_id = ?').get(id)?.cnt || 0;
-  res.json({ node: serializeNode(updated, new Map([[id, cnt]]), getCredentialMap()) });
+  res.json({ node: serializeNode(updated, new Map([[id, cnt]]), getCredentialMap(), getGatewayMap()) });
 });
 
 router.delete('/:id', (req, res) => {
@@ -349,13 +404,17 @@ router.delete('/:id', (req, res) => {
 
 router.post('/check-all', async (req, res) => {
   const db = getDb();
-  const nodes = db.prepare('SELECT * FROM nodes ORDER BY id ASC').all();
+  const gwId = req.body?.gatewayId ? Number(req.body.gatewayId) : null;
+  const nodes = gwId
+    ? db.prepare('SELECT * FROM nodes WHERE gateway_id = ? ORDER BY id ASC').all(gwId)
+    : db.prepare('SELECT * FROM nodes ORDER BY gateway_id ASC, id ASC').all();
   await Promise.all(nodes.map((n) => refreshNodeStatus(n)));
-  const updated = db.prepare('SELECT * FROM nodes ORDER BY id ASC').all();
+  const updated = db.prepare('SELECT * FROM nodes ORDER BY gateway_id ASC, id ASC').all();
   const counts = db.prepare('SELECT node_id, COUNT(*) AS cnt FROM rules WHERE node_id IS NOT NULL GROUP BY node_id').all();
   const map = new Map(counts.map((c) => [c.node_id, c.cnt]));
   const credMap = getCredentialMap();
-  res.json({ nodes: updated.map((n) => serializeNode(n, map, credMap)) });
+  const gwMap = getGatewayMap();
+  res.json({ nodes: updated.map((n) => serializeNode(n, map, credMap, gwMap)) });
 });
 
 router.post('/:id/check', async (req, res) => {
@@ -367,7 +426,7 @@ router.post('/:id/check', async (req, res) => {
   const result = await refreshNodeStatus(row);
   const updated = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id);
   const cnt = db.prepare('SELECT COUNT(*) AS cnt FROM rules WHERE node_id = ?').get(id)?.cnt || 0;
-  res.json({ ...result, node: serializeNode(updated, new Map([[id, cnt]]), getCredentialMap()) });
+  res.json({ ...result, node: serializeNode(updated, new Map([[id, cnt]]), getCredentialMap(), getGatewayMap()) });
 });
 
 router.post('/:id/scan-ports', async (req, res) => {
@@ -377,10 +436,10 @@ router.post('/:id/scan-ports', async (req, res) => {
   if (!row) return res.status(404).json({ error: '节点不存在' });
 
   try {
-    const ports = await scanNodePorts(row);
+    const ports = await execScanPorts(row.gateway_id, row);
     const rules = db
-      .prepare('SELECT id, name, protocol, listen_port, target_port, enabled FROM rules WHERE node_id = ? OR target_host = ?')
-      .all(id, row.host);
+      .prepare('SELECT id, name, protocol, listen_port, target_port, enabled FROM rules WHERE (node_id = ? OR (gateway_id = ? AND target_host = ?))')
+      .all(id, row.gateway_id, row.host);
 
     const enriched = ports.map((p) => {
       const matched = rules.filter((r) => {

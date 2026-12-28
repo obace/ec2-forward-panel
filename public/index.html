@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0ea5e9" />
   <title>EC2 转发面板 · RelayGate</title>
-  <link rel="icon" href="/favicon.ico?v=7" sizes="any" />
-  <link rel="icon" href="/favicon.svg?v=7" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7" />
-  <link rel="manifest" href="/site.webmanifest?v=7" />
+  <link rel="icon" href="/favicon.ico?v=8" sizes="any" />
+  <link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
+  <link rel="manifest" href="/site.webmanifest?v=8" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
   <!-- Login View -->
@@ -71,6 +71,11 @@
         <button class="nav-item active" data-tab="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
           <span>概览总览</span>
+        </button>
+        <button class="nav-item" data-tab="gateways">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          <span>转发机</span>
+          <span id="nav-gateways-badge" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-tab="nodes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
@@ -143,6 +148,10 @@
             <span class="pill-label">公网入口</span>
             <strong id="topbar-public-ip" class="mono">检测中...</strong>
           </button>
+          <button id="topbar-add-gw" class="btn btn-secondary btn-sm">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            添加转发机
+          </button>
           <button id="topbar-add-node" class="btn btn-secondary btn-sm">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
             添加节点
@@ -168,13 +177,13 @@
           <div class="kpi-grid">
             <div class="kpi-card tone-emerald">
               <div class="kpi-top">
-                <div class="kpi-label">内网节点在线</div>
+                <div class="kpi-label">转发机 / 在线节点</div>
                 <div class="kpi-icon emerald">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
                 </div>
               </div>
-              <div class="kpi-value tabular"><span id="kpi-nodes-online">0</span> <small id="kpi-nodes-total">/ 0</small></div>
-              <div class="kpi-foot" id="kpi-nodes-foot">尚未添加内网节点</div>
+              <div class="kpi-value tabular"><span id="kpi-gw-online">0</span> <small id="kpi-gw-total">/ 0</small></div>
+              <div class="kpi-foot" id="kpi-nodes-foot">内网节点 0 台</div>
             </div>
 
             <div class="kpi-card tone-blue">
@@ -309,6 +318,19 @@
           </div>
         </section>
 
+        <!-- Gateways Tab -->
+        <section id="tab-gateways" class="tab-pane">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <span class="muted-text">管理多台公网转发机（Relay Agent）。每台转发机主动反向加密连接总控，无需额外开放管理端口。</span>
+            </div>
+            <div class="toolbar-right">
+              <button id="gws-add-btn" class="btn btn-primary btn-sm">+ 添加转发机</button>
+            </div>
+          </div>
+          <div id="gateways-grid" class="nodes-grid"></div>
+        </section>
+
         <!-- Nodes Tab -->
         <section id="tab-nodes" class="tab-pane">
           <div class="toolbar">
@@ -317,6 +339,9 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input id="nodes-search" type="search" class="input-search" placeholder="搜索节点名称、IP、标签..." />
               </div>
+              <select id="nodes-filter-gw" class="select-sm">
+                <option value="">全部转发机</option>
+              </select>
               <div class="filter-pills" id="nodes-type-filter">
                 <button type="button" class="fp-btn active" data-node-filter="">全部</button>
                 <button type="button" class="fp-btn linux" data-node-filter="linux">Linux · 22</button>
@@ -339,6 +364,9 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input id="rules-search" type="search" class="input-search" placeholder="搜索规则名称、IP、端口..." />
               </div>
+              <select id="rules-filter-gw" class="select-sm">
+                <option value="">全部转发机</option>
+              </select>
               <select id="rules-filter-node" class="select-sm">
                 <option value="">全部节点</option>
               </select>
@@ -546,6 +574,10 @@
         <input id="node-id" type="hidden" />
         <div class="modal-body">
           <div class="form-group">
+            <label>所属转发机（公网入口网关）*</label>
+            <select id="node-gateway-id" required></select>
+          </div>
+          <div class="form-group">
             <label>节点类型（仅用于区分图标、端口与快捷操作）</label>
             <div class="segmented" id="node-type-seg">
               <button type="button" class="seg-btn active" data-node-type="linux">Linux · SSH (22)</button>
@@ -669,7 +701,11 @@
         <input id="rule-id" type="hidden" />
         <div class="modal-body">
           <div class="form-group">
-            <label>关联内网节点（可选，选择后自动填入内网 IP）</label>
+            <label>所属转发机（公网入口网关）*</label>
+            <select id="rule-gateway-id" required></select>
+          </div>
+          <div class="form-group">
+            <label>关联内网节点（可选，选择后自动填入转发机和内网 IP）</label>
             <select id="rule-node-id">
               <option value="">-- 手动填写目标 IP --</option>
             </select>
@@ -915,6 +951,70 @@
     </div>
   </div>
 
+  <!-- Gateway Modal -->
+  <div id="gw-modal" class="modal-backdrop hidden">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h3 id="gw-modal-title">添加公网转发机</h3>
+        <button class="icon-btn" data-close-modal="gw-modal">✕</button>
+      </div>
+      <form id="gw-form">
+        <input id="gw-id" type="hidden" />
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group flex-2">
+              <label>转发机名称 *</label>
+              <input id="gw-name" type="text" placeholder="如：东京转发机-1" required />
+            </div>
+            <div class="form-group flex-1">
+              <label>区域（可选）</label>
+              <input id="gw-region" type="text" placeholder="ap-northeast-1" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>公网 IP / 域名（可选，Agent 上线后自动上报）</label>
+            <input id="gw-public-host" type="text" placeholder="留空将自动获取" />
+          </div>
+          <div class="form-group">
+            <label>备注</label>
+            <input id="gw-notes" type="text" placeholder="如：VPC-1 公网入口，下挂 5 台内网机" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div class="spacer"></div>
+          <button type="button" class="btn btn-ghost" data-close-modal="gw-modal">取消</button>
+          <button type="submit" id="gw-save-btn" class="btn btn-primary">保存并生成安装命令</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Agent Install Command Modal -->
+  <div id="agent-cmd-modal" class="modal-backdrop hidden">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="agent-cmd-title">转发机 Agent 一键接入命令</h3>
+          <p class="card-desc">登录对应的公网转发机执行以下命令，几秒内即可自动连接上线（Token 仅本次展示）</p>
+        </div>
+        <button class="icon-btn" data-close-modal="agent-cmd-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="cmd-box-wrap">
+          <pre id="agent-cmd-text" class="cmd-box"></pre>
+        </div>
+        <div class="windows-info-banner" style="margin-top:12px;">
+          Agent 通过加密 WSS 主动反向连接总控，转发机<strong>无需开放任何管理端口</strong>；只需在 AWS 安全组放行你创建的转发业务端口。
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="copy-agent-cmd-btn" class="btn btn-primary">复制一键安装命令</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close-modal="agent-cmd-modal">完成</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Modal -->
   <div id="confirm-modal" class="modal-backdrop hidden">
     <div class="modal modal-sm">
@@ -937,6 +1037,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

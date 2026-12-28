@@ -4,7 +4,8 @@ const express = require('express');
 const { getDb, getAllSettings, setSetting, logAudit } = require('../services/db');
 const { getClientIp, requireAuth } = require('../services/auth');
 const { getHostMetrics, detectPublicIp } = require('../services/hostInfo');
-const forwarder = require('../services/forwarder');
+const agentHub = require('../services/agentHub');
+const { listSerializedGateways, resolveMasterUrl } = require('./gateways');
 const { PORT } = require('../config');
 
 const router = express.Router();
@@ -28,18 +29,29 @@ router.get('/overview', async (req, res) => {
     publicHost = await detectPublicIp(false);
   }
 
+  const gateways = await listSerializedGateways();
+  const gwOnline = gateways.filter((g) => g.status === 'online').length;
+  const gwOffline = gateways.filter((g) => g.status !== 'online').length;
+
   res.json({
     host: getHostMetrics(),
     panelPort: PORT,
     publicHost,
+    masterUrl: resolveMasterUrl(req),
     settings,
+    gatewaysSummary: {
+      total: gateways.length,
+      online: gwOnline,
+      offline: gwOffline,
+    },
+    gateways,
     nodesSummary: {
       total: Number(nodeCounts?.total || 0),
       online: Number(nodeCounts?.online || 0),
       offline: Number(nodeCounts?.offline || 0),
     },
-    forwardSummary: forwarder.getTotalStats(),
-    exposedPorts: forwarder.getExposedPortsSummary(),
+    forwardSummary: agentHub.getTotalStats(),
+    exposedPorts: agentHub.getExposedPortsSummary(),
   });
 });
 
@@ -92,21 +104,25 @@ router.get('/audit-logs', (req, res) => {
 
 router.get('/export', (req, res) => {
   const db = getDb();
+  const gateways = db
+    .prepare('SELECT id, name, region, public_host, is_local, notes FROM gateways ORDER BY id ASC')
+    .all();
   const nodes = db
-    .prepare('SELECT id, name, host, ssh_port, username, auth_type, tags, notes FROM nodes ORDER BY id ASC')
+    .prepare('SELECT id, name, host, ssh_port, username, auth_type, node_type, gateway_id, tags, notes FROM nodes ORDER BY id ASC')
     .all();
   const rules = db
-    .prepare('SELECT id, name, node_id, protocol, listen_host, listen_port, target_host, target_port, enabled, notes FROM rules ORDER BY id ASC')
+    .prepare('SELECT id, name, node_id, gateway_id, protocol, listen_host, listen_port, target_host, target_port, enabled, notes FROM rules ORDER BY id ASC')
     .all();
   const payload = {
     exportedAt: new Date().toISOString(),
-    note: '导出的配置不包含 SSH 密码和私钥等敏感凭据',
+    note: '导出的配置不包含 SSH 密码、私钥和 Agent Token 等敏感凭据',
     settings: getAllSettings(),
+    gateways,
     nodes,
     rules,
   };
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="ec2-panel-config.json"');
+  res.setHeader('Content-Disposition', 'attachment; filename="relaygate-config.json"');
   res.send(JSON.stringify(payload, null, 2));
 });
 
