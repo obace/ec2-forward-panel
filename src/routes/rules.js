@@ -162,9 +162,9 @@ router.post('/quick-ssh', async (req, res) => {
   const gwId = node.gateway_id || localForwarder.getLocalGatewayId();
   const existing = db
     .prepare(
-      "SELECT * FROM rules WHERE node_id = ? AND target_port = ? AND (protocol = 'tcp' OR protocol = 'both') LIMIT 1"
+      "SELECT * FROM rules WHERE (node_id = ? OR (gateway_id = ? AND target_host = ?)) AND target_port = ? AND (protocol = 'tcp' OR protocol = 'both') LIMIT 1"
     )
-    .get(node.id, node.ssh_port || 22);
+    .get(node.id, gwId, node.host, node.ssh_port || 22);
   if (existing) {
     return res.json({
       ok: true,
@@ -216,8 +216,10 @@ router.post('/quick-rdp', async (req, res) => {
   const gwId = node.gateway_id || localForwarder.getLocalGatewayId();
   const targetPort = Number(node.ssh_port || 3389);
   const existing = db
-    .prepare('SELECT * FROM rules WHERE node_id = ? AND target_port = ? LIMIT 1')
-    .get(node.id, targetPort);
+    .prepare(
+      'SELECT * FROM rules WHERE (node_id = ? OR (gateway_id = ? AND target_host = ?)) AND target_port = ? LIMIT 1'
+    )
+    .get(node.id, gwId, node.host, targetPort);
   if (existing) {
     return res.json({
       ok: true,
