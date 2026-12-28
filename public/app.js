@@ -1306,8 +1306,8 @@
               ${r.lastError ? `<div class="rule-err-inline" title="${esc(r.lastError)}">${esc(r.lastError)}</div>` : ''}
             </td>
             <td class="mono tabular traffic-cell">
-              ↓ ${formatBytes(r.bytesIn)}<br/>↑ ${formatBytes(r.bytesOut)}
-              ${hasSpd ? `<div class="speed-line">↓${formatSpeed(r.speedIn)} ↑${formatSpeed(r.speedOut)}</div>` : ''}
+              <div class="traffic-totals">↓ ${formatBytes(r.bytesIn)}<br/>↑ ${formatBytes(r.bytesOut)}</div>
+              <div class="speed-line speed-slot">${hasSpd ? `↓${formatSpeed(r.speedIn)} ↑${formatSpeed(r.speedOut)}` : ''}</div>
               ${quotaHtml}
             </td>
             <td>
