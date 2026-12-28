@@ -79,5 +79,4 @@ function stopScheduler() {
 module.exports = {
   restartScheduler,
   stopScheduler,
-  runCycle,
 };

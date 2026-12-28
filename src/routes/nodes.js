@@ -6,6 +6,7 @@ const { encryptSecret } = require('../services/crypto');
 const { getClientIp, requireAuth } = require('../services/auth');
 const { fetchNodeMetrics, scanNodePorts } = require('../services/ssh');
 const agentHub = require('../services/agentHub');
+const { isBlockedMetadataHost } = require('../config');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -98,6 +99,7 @@ function validateNodeInput(body, isUpdate = false) {
   if (!name) return { error: '请填写节点名称（如：Web-节点-1）' };
   if (!host) return { error: '请填写目标 IP 或域名' };
   if (/[\s\/\\]/.test(host)) return { error: 'IP 或主机名格式不正确' };
+  if (isBlockedMetadataHost(host)) return { error: '禁止指向云元数据地址' };
   if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
     return { error: '端口必须是 1-65535 之间的整数' };
   }
@@ -214,16 +216,20 @@ router.post('/test-draft', async (req, res) => {
     ssh_port: d.sshPort,
     username: d.username,
     auth_type: d.authType,
-    password_enc: d.authType === 'password'
-      ? (d.password ? encryptSecret(d.password) : (d.credRow?.password_enc || ''))
-      : '',
-    private_key_enc: d.authType === 'key'
-      ? (d.privateKey ? encryptSecret(d.privateKey) : (d.credRow?.private_key_enc || ''))
-      : '',
-    passphrase_enc: d.authType === 'key'
-      ? (d.passphrase ? encryptSecret(d.passphrase) : (d.privateKey ? '' : (d.credRow?.passphrase_enc || '')))
-      : '',
   };
+  if (d.authType === 'password') {
+    if (d.password) mockNode.password = d.password;
+    else mockNode.password_enc = d.credRow?.password_enc || '';
+  } else {
+    if (d.privateKey) {
+      mockNode.privateKey = d.privateKey;
+      mockNode.passphrase = d.passphrase || '';
+    } else {
+      mockNode.private_key_enc = d.credRow?.private_key_enc || '';
+      mockNode.passphrase_enc = d.passphrase ? '' : (d.credRow?.passphrase_enc || '');
+      if (d.passphrase) mockNode.passphrase = d.passphrase;
+    }
+  }
   try {
     const metrics = await execFetchMetrics(d.gatewayId, mockNode);
     res.json({ ok: true, metrics });
@@ -240,7 +246,10 @@ router.post('/batch', async (req, res) => {
   if (!gw) return res.status(400).json({ error: '所选中继节点不存在' });
 
   const nodeType = req.body?.nodeType === 'windows' ? 'windows' : 'linux';
-  const sshPort = Number(req.body?.sshPort || (nodeType === 'windows' ? 3389 : 22));
+  const sshPort = Number(req.body?.sshPort ?? (nodeType === 'windows' ? 3389 : 22));
+  if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
+    return res.status(400).json({ error: '端口必须是 1-65535 之间的整数' });
+  }
   const rawEntries = Array.isArray(req.body?.entries) ? req.body.entries : [];
   if (!rawEntries.length) return res.status(400).json({ error: '请至少填写一行主机信息' });
   if (rawEntries.length > 50) return res.status(400).json({ error: '单次最多批量添加 50 台主机' });
@@ -286,9 +295,10 @@ router.post('/batch', async (req, res) => {
   for (let i = 0; i < rawEntries.length; i++) {
     const item = rawEntries[i] || {};
     const host = String(item.host || '').trim();
-    const name = String(item.name || `${gw.name}-${i + 1}`).trim();
-    if (!host || /[\s\/\\]/.test(host)) {
-      failed.push({ line: i + 1, host, error: '地址格式无效' });
+    const rawName = String(item.name || '').trim();
+    const name = rawName || `${gw.name}-${i + 1}`;
+    if (!host || /[\s\/\\]/.test(host) || isBlockedMetadataHost(host)) {
+      failed.push({ line: i + 1, host, error: isBlockedMetadataHost(host) ? '禁止指向云元数据地址' : '地址格式无效' });
       continue;
     }
     const info = insertStmt.run(
@@ -444,6 +454,8 @@ router.put('/:id', async (req, res) => {
     if (d.password && d.password.length > 0) {
       passwordEnc = encryptSecret(d.password);
     }
+    privateKeyEnc = '';
+    passphraseEnc = '';
     credentialId = null;
   } else if (d.authType === 'password') {
     if (d.password && d.password.length > 0) {
@@ -452,6 +464,8 @@ router.put('/:id', async (req, res) => {
     } else if (!passwordEnc) {
       return res.status(400).json({ error: '切换到密码认证时请输入 SSH 密码' });
     }
+    privateKeyEnc = '';
+    passphraseEnc = '';
   } else {
     if (d.privateKey && d.privateKey.length > 0) {
       privateKeyEnc = encryptSecret(d.privateKey);
@@ -465,6 +479,7 @@ router.put('/:id', async (req, res) => {
         passphraseEnc = encryptSecret(d.passphrase);
       }
     }
+    passwordEnc = '';
   }
 
   const nextStatus = d.nodeType === 'windows' ? 'rdp' : (existing.status === 'rdp' ? 'unknown' : existing.status);

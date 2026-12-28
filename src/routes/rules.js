@@ -5,6 +5,7 @@ const { getDb, logAudit } = require('../services/db');
 const { getClientIp, requireAuth } = require('../services/auth');
 const localForwarder = require('../services/forwarder');
 const agentHub = require('../services/agentHub');
+const { isBlockedMetadataHost } = require('../config');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -51,10 +52,11 @@ function parseTrafficLimitBytes(body) {
 }
 
 function serializeRule(row, nodeMap = new Map(), gwMap = new Map()) {
-  const stats = agentHub.getRuleStats(row);
-  const node = row.node_id ? nodeMap.get(row.node_id) : null;
   const gwId = row.gateway_id ? Number(row.gateway_id) : 1;
   const gw = gwMap.get(gwId);
+  const gwIsLocal = gw ? Boolean(gw.is_local) : null;
+  const stats = agentHub.getRuleStats(row, gwIsLocal);
+  const node = row.node_id ? nodeMap.get(row.node_id) : null;
   const bytesIn = Number(stats.bytes_in || 0);
   const bytesOut = Number(stats.bytes_out || 0);
   const trafficUsedBytes = bytesIn + bytesOut;
@@ -127,6 +129,9 @@ function validateRuleInput(body) {
   }
   if (!targetHost || /[\s\/\\]/.test(targetHost)) {
     return { error: '请填写有效的目标 IP 或域名' };
+  }
+  if (isBlockedMetadataHost(targetHost)) {
+    return { error: '禁止转发至云元数据地址' };
   }
   if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
     return { error: '目标端口必须是 1-65535 之间的整数' };

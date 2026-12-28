@@ -63,12 +63,20 @@ install_node22_tarball() {
     aarch64|arm64) arch="arm64" ;;
     *) fail "不支持的 CPU 架构: $(uname -m)" ;;
   esac
-  local ver
-  ver="$(curl -fsSL --max-time 15 "https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt" \
-    | grep -oE "node-v22\.[0-9]+\.[0-9]+-linux-${arch}\.tar\.xz" | head -n1 || true)"
+  local sums_txt ver expected_sha actual_sha
+  sums_txt="$(curl -fsSL --max-time 15 "https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt")"
+  ver="$(echo "${sums_txt}" | grep -oE "node-v22\.[0-9]+\.[0-9]+-linux-${arch}\.tar\.xz" | head -n1 || true)"
   [ -n "${ver}" ] || fail "无法获取 Node.js 22 下载地址。"
+  expected_sha="$(echo "${sums_txt}" | awk -v f="${ver}" '$2 == f {print $1}' | head -n1 || true)"
   local tmp_tar="/tmp/${ver}"
   curl -fsSL --max-time 120 "https://nodejs.org/dist/latest-v22.x/${ver}" -o "${tmp_tar}"
+  if [ -n "${expected_sha}" ] && command -v sha256sum >/dev/null 2>&1; then
+    actual_sha="$(sha256sum "${tmp_tar}" | awk '{print $1}')"
+    if [ "${actual_sha}" != "${expected_sha}" ]; then
+      rm -f "${tmp_tar}"
+      fail "Node.js 下载包 SHA256 校验失败，已中止安装。"
+    fi
+  fi
   rm -rf /usr/local/lib/nodejs
   mkdir -p /usr/local/lib/nodejs
   tar -xJf "${tmp_tar}" -C /usr/local/lib/nodejs --strip-components=1
@@ -162,6 +170,13 @@ Restart=always
 RestartSec=3
 LimitNOFILE=65535
 AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target

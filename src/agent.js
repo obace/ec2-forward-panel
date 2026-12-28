@@ -106,7 +106,8 @@ async function applyRules(nextRules) {
     const id = Number(next.id);
     if (!next.enabled) continue;
     const prev = prevMap.get(id);
-    if (prev && core.hasRule(id) && ForwardCore.ruleConfigEquals(prev, next)) {
+    const rt = core.getRuntime(id);
+    if (prev && rt && rt.status !== 'error' && ForwardCore.ruleConfigEquals(prev, next)) {
       if (Number(prev.traffic_limit_bytes || 0) !== Number(next.traffic_limit_bytes || 0)) {
         core.updateRuleLimit(id, next.traffic_limit_bytes);
       }
@@ -191,6 +192,7 @@ async function connect() {
   const ws = new WebSocket(WS_URL, {
     headers: { Authorization: `Bearer ${AGENT_TOKEN}` },
     handshakeTimeout: 10000,
+    maxPayload: 2 * 1024 * 1024,
   });
   activeWs = ws;
 
@@ -226,6 +228,7 @@ async function connect() {
     } else if (msg.type === 'rules.reset_traffic') {
       core.resetRuleTraffic(msg.ruleId);
       saveRulesCache(cachedRules);
+      sendJson({ type: 'stats', host: getHostMetrics(), rules: core.getAllStatsArray() });
     } else if (msg.type === 'rpc.req') {
       handleRpc(msg);
     } else if (msg.type === 'ssh.open' && msg.sessionId) {

@@ -8,7 +8,7 @@ const express = require('express');
 const { WebSocketServer } = require('ws');
 const { HOST, PORT, ROOT_DIR } = require('./config');
 const { initDb, getDb, logAudit } = require('./services/db');
-const { getSessionFromRequest, getClientIp } = require('./services/auth');
+const { getSessionFromRequest, getClientIp, isHttpsRequest } = require('./services/auth');
 const forwarder = require('./services/forwarder');
 const agentHub = require('./services/agentHub');
 const monitor = require('./services/monitor');
@@ -32,6 +32,13 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  );
+  if (isHttpsRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
@@ -40,6 +47,9 @@ app.use(express.json({ limit: '2mb' }));
 // Same-origin check for browser state-changing requests
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    return res.status(403).json({ error: '跨域请求被拒绝' });
+  }
   const origin = req.headers.origin;
   if (origin) {
     try {
@@ -93,6 +103,19 @@ app.get('/api/agent/bundle.tar.gz', (req, res) => {
   tar.stderr.on('data', (d) => console.error('tar agent bundle stderr:', d.toString()));
   tar.on('error', () => {
     if (!res.headersSent) res.status(500).end();
+    else res.destroy();
+  });
+  tar.on('close', (code) => {
+    if (code !== 0 && code !== null) {
+      console.error(`tar agent bundle exited with code ${code}`);
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
+    }
+  });
+  req.on('close', () => {
+    if (!res.writableEnded && !tar.killed) {
+      try { tar.kill('SIGTERM'); } catch (_) {}
+    }
   });
 });
 
@@ -124,17 +147,24 @@ app.use((err, req, res, next) => {
 });
 
 const server = http.createServer(app);
-const liveWss = new WebSocketServer({ noServer: true });
-const sshWss = new WebSocketServer({ noServer: true });
-const agentWss = new WebSocketServer({ noServer: true });
+const liveWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+const sshWss = new WebSocketServer({ noServer: true, maxPayload: 1 * 1024 * 1024 });
+const agentWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+    socket.destroy();
+    return;
+  }
 
-  // Machine-to-machine outbound Agent reverse tunnel (authenticated via Bearer token)
+  // Machine-to-machine outbound Agent reverse tunnel (authenticated via Authorization Bearer header only)
   if (url.pathname === '/ws/agent') {
     const authHeader = req.headers.authorization || '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : (url.searchParams.get('token') || '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const gw = agentHub.authenticateToken(bearer);
     if (!gw) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -200,14 +230,15 @@ agentWss.on('connection', (ws, req, gw) => {
 });
 
 async function buildLiveSnapshot() {
+  const hostMetrics = getHostMetrics();
   const rules = getDb().prepare('SELECT * FROM rules ORDER BY id DESC').all();
   const nodeMap = ruleRoutes.getNodeMap();
   const gwMap = ruleRoutes.getGatewayMap();
-  const gateways = await gatewayRoutes.listSerializedGateways();
+  const gateways = await gatewayRoutes.listSerializedGateways({ localHostMetrics: hostMetrics });
   return {
     type: 'snapshot',
     time: Date.now(),
-    host: getHostMetrics(),
+    host: hostMetrics,
     gateways,
     gatewaysSummary: {
       total: gateways.length,

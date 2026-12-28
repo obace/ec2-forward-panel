@@ -93,7 +93,6 @@ function generatePassword(length = 16) {
 }
 
 module.exports = {
-  getMasterKey,
   encryptSecret,
   decryptSecret,
   hashPassword,

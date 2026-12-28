@@ -171,11 +171,6 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
-  function meterClass(pct, defaultCls = '') {
-    if (pct >= 85) return 'progress-bar danger';
-    if (pct >= 65) return 'progress-bar warn';
-    return defaultCls ? `progress-bar ${defaultCls}` : 'progress-bar';
-  }
   function ringTone(pct, defaultCls = '') {
     if (pct >= 85) return 'danger';
     if (pct >= 65) return 'warn';
@@ -741,18 +736,12 @@
       const h = state.host;
       $('gateway-hostname').textContent = h.hostname || '-';
       $('gw-cpu').textContent = `${h.cpus} vCPU · ${h.cpuPercent}%`;
-      $('gw-cpu-bar').style.width = `${Math.min(100, h.cpuPercent)}%`;
-      $('gw-cpu-bar').className = meterClass(h.cpuPercent, 'accent');
       setRing('gw-cpu-ring', 'gw-cpu-pct', h.cpuPercent, 'accent');
 
       $('gw-mem').textContent = `${formatBytes(h.mem.used)} / ${formatBytes(h.mem.total)}`;
-      $('gw-mem-bar').style.width = `${Math.min(100, h.mem.percent)}%`;
-      $('gw-mem-bar').className = meterClass(h.mem.percent);
       setRing('gw-mem-ring', 'gw-mem-pct', h.mem.percent);
 
       $('gw-disk').textContent = `${formatBytes(h.disk.used)} / ${formatBytes(h.disk.total)}`;
-      $('gw-disk-bar').style.width = `${Math.min(100, h.disk.percent)}%`;
-      $('gw-disk-bar').className = meterClass(h.disk.percent);
       setRing('gw-disk-ring', 'gw-disk-pct', h.disk.percent);
 
       $('gw-load').textContent = (h.loadAvg || []).join(' / ');

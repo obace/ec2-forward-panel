@@ -25,4 +25,10 @@ module.exports = {
   UDP_SESSION_TIMEOUT_MS: Number(process.env.UDP_TIMEOUT_SEC || 120) * 1000,
   TRAFFIC_FLUSH_INTERVAL_MS: 15000,
   TRUST_PROXY: process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true',
+  MAX_UDP_SESSIONS: Math.max(50, Number(process.env.MAX_UDP_SESSIONS || 2000)),
+  MAX_TCP_CONNECTIONS: Math.max(50, Number(process.env.MAX_TCP_CONNECTIONS || 1000)),
+  isBlockedMetadataHost(host) {
+    const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    return h === '169.254.169.254' || h === '169.254.170.2' || h === 'fd00:ec2::254' || h === 'metadata.google.internal';
+  },
 };

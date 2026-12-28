@@ -235,6 +235,7 @@ function initDb() {
   ensureDefaultSettings();
   ensureDefaultScripts();
   ensureAdminUser();
+  pruneAuditLogs();
   return db;
 }
 
@@ -378,6 +379,19 @@ function logAudit(action, { target = '', detail = '', ip = '', username = '' } =
   }
 }
 
+function pruneAuditLogs(maxRows = 5000) {
+  try {
+    const row = getDb().prepare('SELECT COUNT(*) AS cnt FROM audit_logs').get();
+    if (row && row.cnt > maxRows) {
+      getDb()
+        .prepare(
+          'DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT ?)'
+        )
+        .run(maxRows);
+    }
+  } catch (_) {}
+}
+
 module.exports = {
   initDb,
   getDb,
@@ -385,4 +399,5 @@ module.exports = {
   getAllSettings,
   setSetting,
   logAudit,
+  pruneAuditLogs,
 };

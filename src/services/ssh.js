@@ -1,7 +1,33 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { Client } = require('ssh2');
 const { decryptSecret } = require('./crypto');
+
+const MAX_EXEC_OUTPUT_BYTES = Number(process.env.SSH_MAX_EXEC_BYTES || 2 * 1024 * 1024);
+const SSH_HOST_KEY_TOFU = process.env.SSH_HOST_KEY_TOFU === '1' || process.env.SSH_HOST_KEY_TOFU === 'true';
+const KNOWN_HOSTS_PATH = path.join(path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data')), 'ssh-known-hosts.json');
+
+function verifyHostKeyTofu(host, port, keyBuf) {
+  const fp = crypto.createHash('sha256').update(keyBuf).digest('base64');
+  const keyId = `${host}:${port}`;
+  try {
+    let map = {};
+    if (fs.existsSync(KNOWN_HOSTS_PATH)) {
+      map = JSON.parse(fs.readFileSync(KNOWN_HOSTS_PATH, 'utf8')) || {};
+    }
+    if (!map[keyId]) {
+      map[keyId] = fp;
+      fs.writeFileSync(KNOWN_HOSTS_PATH, JSON.stringify(map, null, 2), { mode: 0o600 });
+      return true;
+    }
+    return map[keyId] === fp;
+  } catch {
+    return true;
+  }
+}
 
 const KNOWN_SERVICES = {
   21: 'FTP',
@@ -45,6 +71,9 @@ function buildConnectConfig(node, timeoutMs = 10000) {
     keepaliveInterval: 15000,
     keepaliveCountMax: 3,
   };
+  if (SSH_HOST_KEY_TOFU) {
+    cfg.hostVerifier = (keyBuf) => verifyHostKeyTofu(cfg.host, cfg.port, keyBuf);
+  }
 
   const authType = node.auth_type ?? node.authType ?? 'password';
   if (authType === 'key') {
@@ -147,10 +176,14 @@ function execCommand(conn, command, timeoutMs = 12000) {
         return;
       }
       stream.on('data', (chunk) => {
-        stdout += chunk.toString('utf8');
+        if (stdout.length < MAX_EXEC_OUTPUT_BYTES) {
+          stdout += chunk.toString('utf8').slice(0, MAX_EXEC_OUTPUT_BYTES - stdout.length);
+        }
       });
       stream.stderr.on('data', (chunk) => {
-        stderr += chunk.toString('utf8');
+        if (stderr.length < MAX_EXEC_OUTPUT_BYTES) {
+          stderr += chunk.toString('utf8').slice(0, MAX_EXEC_OUTPUT_BYTES - stderr.length);
+        }
       });
       stream.on('close', (code) => {
         clearTimeout(timer);
@@ -497,8 +530,6 @@ async function attachWebSSH(ws, node, { cols = 100, rows = 30 } = {}) {
 }
 
 module.exports = {
-  KNOWN_SERVICES,
-  formatSshError,
   fetchNodeMetrics,
   scanNodePorts,
   attachWebSSH,

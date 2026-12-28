@@ -1,10 +1,11 @@
 'use strict';
 
 const { SESSION_COOKIE, SESSION_TTL_MS, TRUST_PROXY } = require('../config');
-const { getDb } = require('./db');
+const { getDb, pruneAuditLogs } = require('./db');
 const { generateToken, hashToken } = require('./crypto');
 
-const loginAttempts = new Map(); // ip -> { count, resetAt }
+const MAX_RATE_LIMIT_ENTRIES = 10000;
+const loginAttempts = new Map(); // key -> { count, resetAt }
 
 function getClientIp(req) {
   if (TRUST_PROXY) {
@@ -54,9 +55,22 @@ function recordLoginFailure(ip) {
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
+    if (loginAttempts.size >= MAX_RATE_LIMIT_ENTRIES) {
+      cleanupLoginAttempts(now);
+      if (loginAttempts.size >= MAX_RATE_LIMIT_ENTRIES) {
+        const oldestKey = loginAttempts.keys().next().value;
+        if (oldestKey !== undefined) loginAttempts.delete(oldestKey);
+      }
+    }
     loginAttempts.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
   } else {
     entry.count += 1;
+  }
+}
+
+function cleanupLoginAttempts(now = Date.now()) {
+  for (const [k, v] of loginAttempts.entries()) {
+    if (now > v.resetAt) loginAttempts.delete(k);
   }
 }
 
@@ -143,12 +157,15 @@ function cleanupExpiredSessions() {
   try {
     getDb().prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
   } catch (_) {}
+  cleanupLoginAttempts();
+  pruneAuditLogs();
 }
 
 setInterval(cleanupExpiredSessions, 60 * 60 * 1000).unref();
 
 module.exports = {
   getClientIp,
+  isHttpsRequest,
   checkLoginRateLimit,
   recordLoginFailure,
   clearLoginFailures,

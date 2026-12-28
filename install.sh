@@ -5,8 +5,8 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="ec2-forward-panel"
 PANEL_PORT="${PORT:-8899}"
 
-# 注：本脚本仅用于源码目录本地部署。
-# 生产环境推荐使用根目录 deploy.sh（全自动安装 Caddy HTTPS 与生成随机强凭据）。
+# [LEGACY / LOCAL ONLY] 本脚本为旧版源码目录本地部署脚本（与 deploy.sh 存在重复逻辑，不含 Caddy HTTPS 与随机强凭据）。
+# 生产环境请优先使用根目录 deploy.sh。
 
 echo "=== 安装 RelayGate 流量转发管理面板 ==="
 echo "安装目录: ${APP_DIR}"

@@ -1312,14 +1312,6 @@ code {
   flex-direction: column;
   gap: 6px;
 }
-.probe-gauge-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
-}
-.probe-gauge-top span { font-size: 10.5px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
-.probe-gauge-top strong { font-size: 13.5px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .probe-ring-row {
   display: flex;
   align-items: center;
@@ -1443,13 +1435,6 @@ code {
   flex-wrap: wrap;
 }
 
-/* ==================== PROGRESS BARS (Fallback) ==================== */
-.progress { height: 5px; background: var(--ring-track); border-radius: 999px; overflow: hidden; }
-.progress-bar { height: 100%; width: 0%; background: var(--green); border-radius: 999px; transition: width 0.35s ease; }
-.progress-bar.accent { background: var(--accent); }
-.progress-bar.warn { background: var(--amber); }
-.progress-bar.danger { background: var(--red); }
-
 /* ==================== PILL BADGES ==================== */
 .badge {
   display: inline-flex;
@@ -1469,7 +1454,6 @@ code {
 .badge-warn { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
 .badge-ssh { font-family: ui-monospace, monospace; color: var(--green); background: var(--green-soft); border-color: var(--green-border); }
 .badge-rdp { font-family: ui-monospace, monospace; color: var(--sky); background: var(--sky-soft); border-color: var(--sky-border); }
-.badge-accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
 
 /* ==================== DATA TABLES & FLOW CONDUITS ==================== */
 .table-wrap { width: 100%; overflow-x: auto; }
@@ -1540,7 +1524,6 @@ code {
 .traffic-totals { line-height: 1.45; }
 .speed-slot { height: 16px; line-height: 16px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .speed-line { font-size: 11px; color: var(--accent); font-weight: 600; margin-top: 2px; }
-.speed-line.idle { color: var(--text-muted); font-weight: 400; }
 .row-actions { display: inline-flex; gap: 2px; justify-content: flex-end; align-items: center; }
 
 /* Grouping */
@@ -1756,7 +1739,7 @@ tr.rule-group-row:hover td { background: var(--bg-hover); }
   cursor: pointer;
   transition: all 0.14s ease;
 }
-.seg-btn.active, .seg-btn.win-active {
+.seg-btn.active {
   background: var(--bg-elevated);
   color: var(--accent);
   font-weight: 600;

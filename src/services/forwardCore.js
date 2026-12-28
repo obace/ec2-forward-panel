@@ -12,6 +12,8 @@ function formatListenError(err, port, proto) {
 }
 
 const UDP_SOCKET_BUF_BYTES = Number(process.env.UDP_BUFFER_BYTES || 4 * 1024 * 1024);
+const DEFAULT_MAX_UDP_SESSIONS = Math.max(50, Number(process.env.MAX_UDP_SESSIONS || 2000));
+const DEFAULT_MAX_TCP_CONNECTIONS = Math.max(50, Number(process.env.MAX_TCP_CONNECTIONS || 1000));
 
 function tuneUdpSocketBuffers(sock) {
   try { sock.setRecvBufferSize(UDP_SOCKET_BUF_BYTES); } catch (_) {}
@@ -19,8 +21,10 @@ function tuneUdpSocketBuffers(sock) {
 }
 
 class ForwardCore {
-  constructor({ udpSessionTimeoutMs = 120000, onQuotaExceeded = null } = {}) {
+  constructor({ udpSessionTimeoutMs = 120000, maxUdpSessions = DEFAULT_MAX_UDP_SESSIONS, maxTcpConnections = DEFAULT_MAX_TCP_CONNECTIONS, onQuotaExceeded = null } = {}) {
     this.udpSessionTimeoutMs = udpSessionTimeoutMs;
+    this.maxUdpSessions = maxUdpSessions;
+    this.maxTcpConnections = maxTcpConnections;
     this.onQuotaExceeded = typeof onQuotaExceeded === 'function' ? onQuotaExceeded : null;
     /** @type {Map<number, any>} ruleId -> runtime */
     this.runtimes = new Map();
@@ -201,6 +205,11 @@ class ForwardCore {
 
     return new Promise((resolve, reject) => {
       const server = net.createServer((clientSock) => {
+        if (rt.tcpSockets.size >= this.maxTcpConnections) {
+          rt.lastError = `已达最大并发 TCP 连接上限 (${this.maxTcpConnections})`;
+          clientSock.destroy();
+          return;
+        }
         rt.totalConnections += 1;
         clientSock.setNoDelay(true);
         clientSock.setKeepAlive(true, 30000);
@@ -301,6 +310,24 @@ class ForwardCore {
 
         let session = rt.udpSessions.get(key);
         if (!session) {
+          if (rt.udpSessions.size >= this.maxUdpSessions) {
+            // Evict oldest inactive UDP session to prevent FD exhaustion
+            let oldestKey = null;
+            let oldestAt = Infinity;
+            for (const [k, s] of rt.udpSessions.entries()) {
+              if (s.lastActive < oldestAt) {
+                oldestAt = s.lastActive;
+                oldestKey = k;
+              }
+            }
+            if (oldestKey !== null) {
+              const evicted = rt.udpSessions.get(oldestKey);
+              rt.udpSessions.delete(oldestKey);
+              try { evicted.upstream.close(); } catch (_) {}
+            } else {
+              return;
+            }
+          }
           const upstream = dgram.createSocket(isTargetV6 ? 'udp6' : 'udp4');
           upstream.on('listening', () => tuneUdpSocketBuffers(upstream));
           session = {

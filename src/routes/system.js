@@ -30,12 +30,13 @@ router.get('/overview', async (req, res) => {
     publicHost = await detectPublicIp(false);
   }
 
-  const gateways = await listSerializedGateways();
+  const hostMetrics = getHostMetrics();
+  const gateways = await listSerializedGateways({ localHostMetrics: hostMetrics });
   const gwOnline = gateways.filter((g) => g.status === 'online').length;
   const gwOffline = gateways.filter((g) => g.status !== 'online').length;
 
   res.json({
-    host: getHostMetrics(),
+    host: hostMetrics,
     panelPort: PORT,
     publicHost,
     masterUrl: resolveMasterUrl(req),
@@ -64,10 +65,19 @@ router.put('/settings', (req, res) => {
   const allowed = ['panel_name', 'public_host', 'port_range_start', 'port_range_end', 'monitor_interval_min'];
   const updates = req.body || {};
 
+  if (updates.panel_name !== undefined && String(updates.panel_name).trim().length > 64) {
+    return res.status(400).json({ error: '面板名称长度不能超过 64 个字符' });
+  }
+  if (updates.public_host !== undefined) {
+    const ph = String(updates.public_host).trim();
+    if (ph.length > 255 || (ph && /[\s\/\\]/.test(ph))) {
+      return res.status(400).json({ error: '默认入口地址格式无效' });
+    }
+  }
   if (updates.monitor_interval_min !== undefined) {
     const m = Number(updates.monitor_interval_min);
-    if (!Number.isFinite(m) || m < 0 || m > 60) {
-      return res.status(400).json({ error: '自动巡检间隔需为 0-60 分钟（0 表示关闭）' });
+    if (!Number.isInteger(m) || m < 0 || m > 60) {
+      return res.status(400).json({ error: '自动巡检间隔需为 0-60 分钟的整数（0 表示关闭）' });
     }
   }
 

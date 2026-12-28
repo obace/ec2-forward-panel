@@ -6,20 +6,25 @@ const { generateToken, hashToken } = require('../services/crypto');
 const { getClientIp, requireAuth } = require('../services/auth');
 const { getHostMetrics, detectPublicIp } = require('../services/hostInfo');
 const agentHub = require('../services/agentHub');
-const { PUBLIC_URL, AGENT_VERSION } = require('../config');
+const { PUBLIC_URL, AGENT_VERSION, TRUST_PROXY } = require('../config');
 
 const router = express.Router();
 router.use(requireAuth);
 
+function shellQuote(val) {
+  return `'${String(val).replace(/'/g, `'\\''`)}'`;
+}
+
 function resolveMasterUrl(req) {
   if (PUBLIC_URL) return PUBLIC_URL;
-  const proto = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted ? 'https' : 'http';
-  const host = req.headers.host || '127.0.0.1:8899';
+  const proto = (req.socket?.encrypted || (TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https')) ? 'https' : 'http';
+  const rawHost = String(req.headers.host || '127.0.0.1:8899').trim();
+  const host = /^[a-zA-Z0-9._:\[\]-]+$/.test(rawHost) ? rawHost : '127.0.0.1:8899';
   return `${proto}://${host}`;
 }
 
 function buildInstallCommand(masterUrl, rawToken) {
-  return `curl -fsSL ${masterUrl}/agent-install.sh | sudo env MASTER_URL="${masterUrl}" AGENT_TOKEN="${rawToken}" bash`;
+  return `curl -fsSL ${shellQuote(`${masterUrl}/agent-install.sh`)} | sudo env MASTER_URL=${shellQuote(masterUrl)} AGENT_TOKEN=${shellQuote(rawToken)} bash`;
 }
 
 function serializeGateway(row, statsMap = new Map(), nodeCountMap = new Map(), portsMap = new Map(), localHostMetrics = null, localPublicIp = '') {
@@ -54,13 +59,15 @@ function serializeGateway(row, statsMap = new Map(), nodeCountMap = new Map(), p
   };
 }
 
-async function listSerializedGateways() {
+async function listSerializedGateways({ localHostMetrics = null } = {}) {
   const db = getDb();
   const rows = db.prepare('SELECT * FROM gateways ORDER BY is_local ASC, id ASC').all();
+  const gwLocalMap = new Map(rows.map((g) => [Number(g.id), Boolean(g.is_local)]));
+  const hasLocal = rows.some((g) => Boolean(g.is_local));
   const nodeCounts = db.prepare('SELECT gateway_id, COUNT(*) AS cnt FROM nodes WHERE gateway_id IS NOT NULL GROUP BY gateway_id').all();
   const nodeCountMap = new Map(nodeCounts.map((r) => [Number(r.gateway_id), Number(r.cnt)]));
 
-  const rules = db.prepare('SELECT id, gateway_id, protocol, listen_port, enabled, bytes_in, bytes_out, total_connections FROM rules').all();
+  const rules = db.prepare('SELECT id, gateway_id, protocol, listen_port, enabled, bytes_in, bytes_out, quota_exceeded, total_connections FROM rules').all();
   const statsMap = new Map();
   const portsMap = new Map();
 
@@ -73,7 +80,7 @@ async function listSerializedGateways() {
       portsMap.set(gwId, { tcp: new Set(), udp: new Set() });
     }
     const st = statsMap.get(gwId);
-    const rs = agentHub.getRuleStats(r);
+    const rs = agentHub.getRuleStats(r, gwLocalMap.has(gwId) ? gwLocalMap.get(gwId) : true);
     st.totalRules += 1;
     if (rs.status === 'running') st.activeRules += 1;
     if (rs.status === 'error' || rs.status === 'offline') st.errorRules += 1;
@@ -98,10 +105,10 @@ async function listSerializedGateways() {
     });
   }
 
-  const localHostMetrics = getHostMetrics();
-  const localPublicIp = await detectPublicIp(false).catch(() => '');
+  const hostMetrics = hasLocal ? (localHostMetrics || getHostMetrics()) : null;
+  const localPublicIp = hasLocal ? await detectPublicIp(false).catch(() => '') : '';
 
-  return rows.map((row) => serializeGateway(row, statsMap, nodeCountMap, finalPortsMap, localHostMetrics, localPublicIp));
+  return rows.map((row) => serializeGateway(row, statsMap, nodeCountMap, finalPortsMap, hostMetrics, localPublicIp));
 }
 
 router.get('/', async (req, res) => {
@@ -115,6 +122,9 @@ router.post('/', (req, res) => {
   const publicHost = String(req.body?.publicHost || '').trim();
   const notes = String(req.body?.notes || '').trim();
   if (!name) return res.status(400).json({ error: '请填写转发机名称（如：东京转发机-1）' });
+  if (publicHost && /[\s\/\\]/.test(publicHost)) {
+    return res.status(400).json({ error: '公网地址格式不正确' });
+  }
 
   const rawToken = generateToken(24);
   const tokenHash = hashToken(rawToken);
@@ -157,6 +167,9 @@ router.put('/:id', (req, res) => {
   const publicHost = String(req.body?.publicHost ?? existing.public_host).trim();
   const notes = String(req.body?.notes ?? existing.notes).trim();
   if (!name) return res.status(400).json({ error: '转发机名称不能为空' });
+  if (publicHost && /[\s\/\\]/.test(publicHost)) {
+    return res.status(400).json({ error: '公网地址格式不正确' });
+  }
 
   db.prepare('UPDATE gateways SET name=?, region=?, public_host=?, notes=?, updated_at=? WHERE id=?')
     .run(name, region, publicHost, notes, Date.now(), id);
@@ -183,7 +196,7 @@ router.post('/:id/reset-token', (req, res) => {
   db.prepare('UPDATE gateways SET token_hash=?, status=?, updated_at=? WHERE id=?')
     .run(tokenHash, 'offline', Date.now(), id);
 
-  agentHub.disconnectGateway(id, 'Token rotated');
+  agentHub.disconnectGateway(id, 'Token rotated', { flushStats: true });
 
   const masterUrl = resolveMasterUrl(req);
   const installCommand = buildInstallCommand(masterUrl, rawToken);
@@ -208,7 +221,7 @@ router.delete('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM gateways WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: '转发机不存在' });
 
-  agentHub.disconnectGateway(id, 'Gateway deleted');
+  agentHub.disconnectGateway(id, 'Gateway deleted', { flushStats: false });
   db.prepare('DELETE FROM rules WHERE gateway_id = ?').run(id);
   db.prepare('DELETE FROM nodes WHERE gateway_id = ?').run(id);
   db.prepare('DELETE FROM gateways WHERE id = ?').run(id);

@@ -134,6 +134,8 @@ router.put('/:id', (req, res) => {
     } else if (!existing.password_enc) {
       return res.status(400).json({ error: '切换到密码认证时请输入密码' });
     }
+    privateKeyEnc = '';
+    passphraseEnc = '';
   } else {
     if (d.privateKey && d.privateKey.length > 0) {
       privateKeyEnc = encryptSecret(d.privateKey);
@@ -146,6 +148,7 @@ router.put('/:id', (req, res) => {
         passphraseEnc = encryptSecret(d.passphrase);
       }
     }
+    passwordEnc = '';
   }
 
   if (d.isDefault) {

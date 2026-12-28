@@ -102,9 +102,22 @@ router.post('/password', requireAuth, (req, res) => {
 
   const db = getDb();
   const user = db.prepare('SELECT id, username, password_hash FROM users WHERE id = ?').get(req.user.id);
+  const ip = getClientIp(req);
+  const pwRlKey = `pw:${ip}:${req.user.id}`;
+  const rl = checkLoginRateLimit(pwRlKey);
+  if (!rl.allowed) {
+    return res.status(429).json({ error: `验证失败次数过多，请 ${rl.retryAfterSec} 秒后再试` });
+  }
   if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+    recordLoginFailure(pwRlKey);
+    logAudit('auth.password_change_failed', {
+      target: req.user.username,
+      ip,
+      username: req.user.username,
+    });
     return res.status(400).json({ error: '当前密码不正确' });
   }
+  clearLoginFailures(pwRlKey);
 
   const now = Date.now();
   const nextHash = newPassword ? hashPassword(newPassword) : user.password_hash;

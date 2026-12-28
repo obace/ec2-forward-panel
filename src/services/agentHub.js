@@ -70,6 +70,7 @@ class AgentHub {
       gatewayId: gwId,
       hostMetrics: null,
       ruleStats: new Map(),
+      resetGuards: new Map(), // ruleId -> { until, prevTotal }
       lastSeenAt: Date.now(),
       version: '',
       alive: true,
@@ -261,6 +262,15 @@ class AgentHub {
       const prev = entry.ruleStats.get(ruleId);
       const bytesIn = Number(s.bytesIn || 0);
       const bytesOut = Number(s.bytesOut || 0);
+      const guard = entry.resetGuards?.get(ruleId);
+      if (guard) {
+        const incomingTotal = bytesIn + bytesOut;
+        if (Date.now() < guard.until && guard.prevTotal > 0 && incomingTotal >= guard.prevTotal) {
+          // Ignore stale in-flight stats packet sent before Agent processed rules.reset_traffic
+          continue;
+        }
+        entry.resetGuards.delete(ruleId);
+      }
       let speedIn = 0;
       let speedOut = 0;
       if (prev && prev.sampled_at && now > prev.sampled_at) {
@@ -296,10 +306,12 @@ class AgentHub {
     }
   }
 
-  disconnectGateway(gatewayId, reason = 'Token rotated or gateway removed') {
-    const entry = this.agents.get(Number(gatewayId));
+  disconnectGateway(gatewayId, reason = 'Token rotated or gateway removed', { flushStats = true } = {}) {
+    const gwId = Number(gatewayId);
+    const entry = this.agents.get(gwId);
     if (entry) {
-      this.agents.delete(Number(gatewayId));
+      if (flushStats) this.flushGatewayStats(gwId, entry);
+      this.agents.delete(gwId);
       try { entry.ws.close(1008, reason); } catch (_) {}
     }
   }
@@ -316,12 +328,19 @@ class AgentHub {
   }
 
   resetRemoteRuleTraffic(gatewayId, ruleId) {
+    const rid = Number(ruleId);
     const entry = this.agents.get(Number(gatewayId));
     if (entry) {
-      const s = entry.ruleStats.get(Number(ruleId));
+      const s = entry.ruleStats.get(rid);
+      const prevTotal = s ? (Number(s.bytes_in || 0) + Number(s.bytes_out || 0)) : 0;
+      if (prevTotal > 0) {
+        entry.resetGuards.set(rid, { until: Date.now() + 4000, prevTotal });
+      }
       if (s) {
         s.bytes_in = 0;
         s.bytes_out = 0;
+        s.speed_in = 0;
+        s.speed_out = 0;
         s.quota_exceeded = false;
         s.total_connections = 0;
         if (s.status === 'quota_exceeded') {
@@ -330,18 +349,22 @@ class AgentHub {
         }
       }
       if (entry.ws.readyState === 1) {
-        entry.ws.send(JSON.stringify({ type: 'rules.reset_traffic', ruleId: Number(ruleId) }));
+        entry.ws.send(JSON.stringify({ type: 'rules.reset_traffic', ruleId: rid }));
       }
     }
     getDb()
       .prepare('UPDATE rules SET bytes_in = 0, bytes_out = 0, quota_exceeded = 0, total_connections = 0, updated_at = ? WHERE id = ?')
-      .run(Date.now(), Number(ruleId));
+      .run(Date.now(), rid);
   }
 
-  getRuleStats(rule) {
+  getRuleStats(rule, gwIsLocal = null) {
     const gwId = Number(rule.gateway_id || 0);
-    const gw = getDb().prepare('SELECT is_local FROM gateways WHERE id = ?').get(gwId);
-    if (!gw || gw.is_local) {
+    let isLocal = gwIsLocal;
+    if (isLocal === null) {
+      const gw = getDb().prepare('SELECT is_local FROM gateways WHERE id = ?').get(gwId);
+      isLocal = !gw || Boolean(gw.is_local);
+    }
+    if (isLocal) {
       return localForwarder.getStatsForRule(rule);
     }
     if (rule.quota_exceeded && !rule.enabled) {
@@ -496,7 +519,10 @@ class AgentHub {
   }
 
   getTotalStats() {
-    const rules = getDb().prepare('SELECT id, gateway_id, enabled, bytes_in, bytes_out, traffic_limit_bytes, quota_exceeded, total_connections FROM rules').all();
+    const db = getDb();
+    const rules = db.prepare('SELECT id, gateway_id, enabled, bytes_in, bytes_out, traffic_limit_bytes, quota_exceeded, total_connections FROM rules').all();
+    const gwRows = db.prepare('SELECT id, is_local FROM gateways').all();
+    const gwLocalMap = new Map(gwRows.map((g) => [Number(g.id), Boolean(g.is_local)]));
     let activeRules = 0;
     let errorRules = 0;
     let quotaExceededRules = 0;
@@ -507,7 +533,8 @@ class AgentHub {
     let totalSpeedOut = 0;
     let totalConnections = 0;
     for (const r of rules) {
-      const s = this.getRuleStats(r);
+      const gwLocal = gwLocalMap.has(Number(r.gateway_id)) ? gwLocalMap.get(Number(r.gateway_id)) : true;
+      const s = this.getRuleStats(r, gwLocal);
       if (s.status === 'running') activeRules += 1;
       if (s.status === 'error' || s.status === 'offline') errorRules += 1;
       if (s.status === 'quota_exceeded') quotaExceededRules += 1;
