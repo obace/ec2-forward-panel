@@ -2,9 +2,9 @@
 set -Eeuo pipefail
 
 # ==============================================================================
-#  RelayGate · 公网转发机 Relay Agent — 全自动零交互一键接入脚本
+#  RelayGate · 公网中继节点 Relay Agent — 全自动零交互一键接入脚本
 #
-#  用法（在 Master 总控面板点击「+ 添加转发机」会自动生成完整命令）:
+#  用法（在 Master 总控面板点击「+ 接入中继」会自动生成完整命令）:
 #    curl -fsSL https://panel.example.com/agent-install.sh | \
 #      sudo env MASTER_URL="https://panel.example.com" AGENT_TOKEN="<token>" bash
 # ==============================================================================
@@ -37,7 +37,7 @@ fail() { printf "\n%s✗ 接入失败:%s %s\n\n" "${C_RED}${C_BOLD}" "${C_RESET}
 trap 'fail "第 ${LINENO} 行执行异常，请检查网络或 Token 是否正确。"' ERR
 
 echo ""
-printf "%s\n" "${C_BLUE}${C_BOLD}  RelayGate Relay Agent${C_RESET}  ${C_DIM}· 公网转发机自动接入${C_RESET}"
+printf "%s\n" "${C_BLUE}${C_BOLD}  RelayGate Relay Agent${C_RESET}  ${C_DIM}· 中继节点自动接入${C_RESET}"
 echo ""
 
 [ "$(id -u)" -eq 0 ] || fail "请使用 root 权限执行（加 sudo）。"
@@ -126,18 +126,25 @@ ok "依赖安装完成"
 
 step 4 "写入配置、调优 UDP 缓冲并启动 systemd 守护进程..."
 # Non-destructive kernel UDP buffer tuning for high-throughput QUIC/Hysteria/game relays
-cat > /etc/sysctl.d/99-relaygate-udp.conf <<EOF
-net.core.rmem_max = 8388608
-net.core.wmem_max = 8388608
+rm -f /etc/sysctl.d/99-relaygate-udp.conf
+cat > /etc/sysctl.d/99-relaygate.conf <<EOF
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
 net.core.rmem_default = 2097152
 net.core.wmem_default = 2097152
 EOF
-sysctl -p /etc/sysctl.d/99-relaygate-udp.conf >/dev/null 2>&1 || true
+sysctl -p /etc/sysctl.d/99-relaygate.conf >/dev/null 2>&1 || true
 
-cat > "${INSTALL_DIR}/.env" <<EOF
-MASTER_URL=${MASTER_URL}
-AGENT_TOKEN=${AGENT_TOKEN}
-EOF
+# Preserve custom environment options (e.g. UDP_BUFFER_BYTES, UDP_TIMEOUT_SEC) when re-running/upgrading
+PRESERVED_EXTRA=""
+if [ -f "${INSTALL_DIR}/.env" ]; then
+  PRESERVED_EXTRA="$(grep -Ev '^(MASTER_URL|AGENT_TOKEN)=|^\s*$' "${INSTALL_DIR}/.env" || true)"
+fi
+{
+  echo "MASTER_URL=${MASTER_URL}"
+  echo "AGENT_TOKEN=${AGENT_TOKEN}"
+  [ -n "${PRESERVED_EXTRA}" ] && echo "${PRESERVED_EXTRA}"
+} > "${INSTALL_DIR}/.env"
 chmod 600 "${INSTALL_DIR}/.env"
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
@@ -182,4 +189,4 @@ printf "  %s│%s  运行状态  %s● active (running) · 开机自启%s\n" "${
 printf "  %s│%s  实时日志  %sjournalctl -u %s -f%s\n" "${C_BLUE}" "${C_RESET}" "${C_CYAN}" "${SERVICE_NAME}" "${C_RESET}"
 printf "  %s╰────────────────────────────────────────────────────────────%s\n" "${C_BLUE}" "${C_RESET}"
 echo ""
-printf "  %s提示:%s 回到总控面板「转发机」页面即可看到该机器在线（无需开放任何管理端口）。\n\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}"
+printf "  %s提示:%s 回到总控面板「中继节点」页面即可看到该机器在线（无需开放任何管理端口）。\n\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}"

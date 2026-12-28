@@ -58,10 +58,12 @@ flowchart LR
 | **分布式转发** | Master + 多中继节点架构，端口冲突检测与自动推荐按中继节点独立隔离，支持任意 IPv4 / IPv6 / 域名目标 |
 | **高性能引擎** | 内置零依赖 TCP / UDP 转发核心，UDP socket 默认 **4 MB 大缓冲** + 一键 `sysctl` 内核调优（适合 Hysteria / QUIC / 游戏流量） |
 | **可视化拓扑** | 三列点阵实时拓扑（`控制平面 → 中继节点 → 目标主机`），动态流动链路、按中继分组折叠与实时速率（↓ / ↑ B/s） |
+| **规则流量配额** | 支持按规则设置双向流量上限（如 `200 GB`），达标即字节级瞬时断流暂停（旧版 Agent 由总控兜底暂停），防误开保护，追加配额或重置流量后自动恢复 |
+| **详细主机探针** | 中继节点展示 OS / vCPU / 架构 / 运行时长 / 负载 / 内存+Swap / 磁盘 / 物理网卡实时与累计流量；目标主机展示 SSH RTT 延迟 / TCP 连接数 / 系统流量与转发联动 |
 | **高效批量操作** | 支持 **批量添加目标主机**、**扫描监听端口**、**同目标端口一键转发** 与 **多端口批量转发** |
 | **远程访问** | 内置本地托管 `xterm.js` **Web SSH 终端**（FinalShell 风格可折叠命令模板面板，预置 10 个常用脚本），Windows RDP 免 SSH 凭据管理 |
 | **全局凭据与效率** | AES-256-GCM 加密凭据管理（密码 / `.pem` 私钥，支持设为默认与批量同步更新），全局 **`Ctrl/Cmd + K` 快速指令面板** |
-| **企业级安全** | `deploy.sh` 一键集成 **Caddy 自动 HTTPS**，`scrypt` 加盐密码、登录限速、会话管理、全量审计日志、安全配置导出（不含密钥） |
+| **企业级安全** | `deploy.sh` 一键集成 **Caddy 自动 HTTPS**、双栏分屏登录页、`scrypt` 加盐密码、登录限速、会话管理、全量审计日志、安全配置导出（不含密钥） |
 | **自动化运维** | 后台定时巡检在线 Linux 主机 CPU / 内存 / 磁盘指标（可在系统设置调整间隔），按中继汇总防火墙 / 安全组待放行端口 |
 
 ---
@@ -89,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy
 curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy.sh | sudo env PORT=9000 bash
 ```
 
-重复执行上述命令会自动**无损升级代码**，保留原有的数据库、中继节点、目标主机、转发规则与账号密码。
+重复执行上述命令会自动**无损升级代码**，自动保留原有数据库、中继节点、目标主机、转发规则、账号密码以及已有 `DOMAIN` / HTTPS / `.env` 自定义配置。
 
 </details>
 
@@ -101,7 +103,9 @@ curl -fsSL https://raw.githubusercontent.com/obace/ec2-forward-panel/main/deploy
 curl -fsSL https://panel.example.com/agent-install.sh | sudo env MASTER_URL="https://panel.example.com" AGENT_TOKEN="<token>" bash
 ```
 
-> Agent 自动完成 Node.js 22 安装、`sysctl` UDP 缓冲调优、拉取轻量组件并注册 `relaygate-agent.service` 开机自启。**无需在安全组开放任何管理端口**，仅需放行业务转发端口。
+> Agent 自动完成 Node.js 22 安装、`sysctl` UDP 缓冲调优（`rmem_max/wmem_max = 16 MB`）、拉取轻量组件并注册 `relaygate-agent.service` 开机自启。**无需在安全组开放任何管理端口**，仅需放行业务转发端口。
+>
+> **无损升级 Agent**：重新执行该中继节点的「接入命令」即可升级（会保留已有 `.env` 自定义变量）；如需不更换 Token 原地升级，可在中继节点拉取最新 `bundle.tar.gz` 解压至 `/opt/relaygate-agent` 并重启 `relaygate-agent`。
 
 ---
 
@@ -115,8 +119,11 @@ curl -fsSL https://panel.example.com/agent-install.sh | sudo env MASTER_URL="htt
 | `TRUST_PROXY` | `0` | 置于 Caddy / Nginx / Cloudflare 反向代理后时设为 `1` |
 | `ADMIN_USER` / `ADMIN_PASS` | 随机生成 | 首次启动初始化管理员账号 |
 | `MASTER_KEY` | 自动生成 | 凭据加密主密钥（默认保存在 `data/.master.key`） |
+| `DATA_DIR` | `./data` | 数据库、主密钥与 Agent 缓存目录 |
+| `SESSION_TTL_HOURS` | `168` | 登录会话有效期（小时，默认 7 天） |
 | `UDP_BUFFER_BYTES` | `4194304` | Agent / 转发引擎单个 UDP socket 收发缓冲区字节数（默认 4 MB） |
 | `UDP_TIMEOUT_SEC` | `120` | UDP NAT 会话空闲超时秒数 |
+| `NO_COLOR` | 空 | 设为任意非空值时禁用一键脚本终端彩色输出 |
 
 ---
 
@@ -139,6 +146,35 @@ curl -fsSL https://panel.example.com/agent-install.sh | sudo env MASTER_URL="htt
   journalctl -u relaygate-agent -f
   ```
 
+### 数据备份与恢复
+
+备份时请**同时保留 `panel.db` 与 `.master.key`**（缺失 `.master.key` 将无法解密已保存的 SSH 密码和私钥）：
+
+```bash
+tar -czf relaygate-backup-$(date +%F).tar.gz -C /opt/ec2-forward-panel data .env
+```
+
+### 卸载
+
+```bash
+# 卸载 Master 控制平面（如需保留数据请先备份 data/）
+systemctl disable --now ec2-forward-panel
+rm -f /etc/systemd/system/ec2-forward-panel.service && systemctl daemon-reload
+rm -rf /opt/ec2-forward-panel
+
+# 卸载 Relay Agent 中继节点
+systemctl disable --now relaygate-agent
+rm -f /etc/systemd/system/relaygate-agent.service /etc/sysctl.d/99-relaygate.conf && systemctl daemon-reload
+rm -rf /opt/relaygate-agent
+```
+
+### 常见问题（FAQ）
+
+- **Caddy 无法签发 HTTPS 证书？** 确认域名 A 记录已解析到总控公网 IP，且云安全组与本机防火墙已放行 `TCP 80` 和 `443`，执行 `journalctl -u caddy -n 50 --no-pager` 查看具体原因。
+- **流量配额触发后如何恢复？** 在「转发规则」页点击该规则的「流量配额管理」图标，选择追加配额（如 `+100G`）超过当前用量，或点击「重置已用流量」，系统会自动恢复转发。
+- **Windows 3389 转发需要填写 SSH 凭据吗？** 不需要；选择 Windows / RDP 类型后仅需填写目标 IP 与端口（默认 `3389`），点击「创建 RDP 转发」即可自动创建 `TCP+UDP` 双协议规则。
+- **控制平面重启会影响转发吗？** 不会；所有业务流量均在中继节点本地由 `relaygate-agent` 处理并持久化缓存，控制平面重启期间业务不断流。
+
 ---
 
 ## 🧪 本地开发与测试
@@ -146,7 +182,7 @@ curl -fsSL https://panel.example.com/agent-install.sh | sudo env MASTER_URL="htt
 ```bash
 npm install
 npm start       # 启动控制平面 (http://localhost:8899)
-npm test        # 运行全量端到端自动化测试（含 Master + 真实 Agent 反向隧道、TCP/UDP 转发、批量导入、Token 轮换）
+npm test        # 运行全量端到端自动化测试（含 Master + Agent 反向隧道、TCP/UDP 转发、流量配额超额暂停与恢复、批量导入、Token 轮换）
 ```
 
 ## 📁 目录结构

@@ -22,6 +22,10 @@ INSTALL_DIR="${INSTALL_DIR:-/opt/ec2-forward-panel}"
 SERVICE_NAME="ec2-forward-panel"
 REQUESTED_PORT="${PORT:-8899}"
 DOMAIN="${DOMAIN:-}"
+# Normalize accidentally pasted protocol/slash on DOMAIN (e.g. https://panel.example.com/)
+DOMAIN="${DOMAIN#http://}"
+DOMAIN="${DOMAIN#https://}"
+DOMAIN="${DOMAIN%%/*}"
 TOTAL_STEPS=6
 START_TS="$(date +%s)"
 
@@ -349,12 +353,26 @@ step 5 "配置随机账号密码与 systemd 自启服务..."
 FINAL_PORT="${REQUESTED_PORT}"
 GEN_USER=""
 GEN_PASS=""
+EXISTING_PUBLIC_URL=""
+EXISTING_TRUST_PROXY=""
+EXISTING_HOST=""
 
 if [ -f "${INSTALL_DIR}/.env" ]; then
-  # Keep existing port on upgrade unless explicitly overridden by env PORT
   if [ -z "${PORT:-}" ]; then
-    OLD_PORT="$(grep -E '^PORT=' "${INSTALL_DIR}/.env" | head -n1 | cut -d= -f2- || true)"
+    OLD_PORT="$(grep -E '^PORT=' "${INSTALL_DIR}/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
     [ -n "${OLD_PORT}" ] && FINAL_PORT="${OLD_PORT}"
+  fi
+  EXISTING_PUBLIC_URL="$(grep -E '^PUBLIC_URL=' "${INSTALL_DIR}/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  EXISTING_TRUST_PROXY="$(grep -E '^TRUST_PROXY=' "${INSTALL_DIR}/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  EXISTING_HOST="$(grep -E '^HOST=' "${INSTALL_DIR}/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  # Preserve existing DOMAIN/HTTPS mode during upgrade when DOMAIN is not explicitly passed
+  if [ -z "${DOMAIN}" ] && [[ "${EXISTING_PUBLIC_URL}" == https://* ]]; then
+    EXISTING_DOMAIN="${EXISTING_PUBLIC_URL#https://}"
+    EXISTING_DOMAIN="${EXISTING_DOMAIN%%/*}"
+    if [ -n "${EXISTING_DOMAIN}" ]; then
+      DOMAIN="${EXISTING_DOMAIN}"
+      ok "检测到已有域名配置 ${DOMAIN}，升级将自动保留 HTTPS 与反向代理设置"
+    fi
   fi
 else
   FINAL_PORT="$(pick_port "${REQUESTED_PORT}")"
@@ -363,31 +381,45 @@ else
   fi
 fi
 
-BIND_HOST="0.0.0.0"
-EXTRA_ENV=""
+BIND_HOST="${EXISTING_HOST:-0.0.0.0}"
+EXTRA_ENV_LINES=""
 if [ -n "${DOMAIN}" ]; then
   BIND_HOST="127.0.0.1"
-  EXTRA_ENV=$'TRUST_PROXY=1\nPUBLIC_URL=https://'"${DOMAIN}"
+  EXTRA_ENV_LINES="TRUST_PROXY=1"$'\n'"PUBLIC_URL=https://${DOMAIN}"
+else
+  [ -n "${EXISTING_TRUST_PROXY}" ] && EXTRA_ENV_LINES="${EXTRA_ENV_LINES}TRUST_PROXY=${EXISTING_TRUST_PROXY}"$'\n'
+  [ -n "${EXISTING_PUBLIC_URL}" ] && EXTRA_ENV_LINES="${EXTRA_ENV_LINES}PUBLIC_URL=${EXISTING_PUBLIC_URL}"$'\n'
+  EXTRA_ENV_LINES="${EXTRA_ENV_LINES%$'\n'}"
 fi
+
+# Preserve any custom environment variables (e.g. MASTER_KEY, SESSION_TTL_HOURS, UDP_TIMEOUT_SEC, DATA_DIR)
+PRESERVED_EXTRA=""
+if [ -f "${INSTALL_DIR}/.env" ]; then
+  PRESERVED_EXTRA="$(grep -Ev '^(HOST|PORT|TRUST_PROXY|PUBLIC_URL|ADMIN_USER|ADMIN_PASS)=|^\s*$' "${INSTALL_DIR}/.env" || true)"
+fi
+
+write_env_file() {
+  local include_init_creds="${1:-0}"
+  {
+    echo "HOST=${BIND_HOST}"
+    echo "PORT=${FINAL_PORT}"
+    [ -n "${EXTRA_ENV_LINES}" ] && echo "${EXTRA_ENV_LINES}"
+    [ -n "${PRESERVED_EXTRA}" ] && echo "${PRESERVED_EXTRA}"
+    if [ "${include_init_creds}" -eq 1 ]; then
+      echo "ADMIN_USER=${GEN_USER}"
+      echo "ADMIN_PASS=${GEN_PASS}"
+    fi
+  } > "${INSTALL_DIR}/.env"
+  chmod 600 "${INSTALL_DIR}/.env"
+}
 
 if [ "${IS_UPGRADE}" -eq 0 ]; then
   GEN_USER="${ADMIN_USER:-rg_$(rand_alnum 6)}"
   GEN_PASS="${ADMIN_PASS:-$(rand_password 18)}"
-  cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=${BIND_HOST}
-PORT=${FINAL_PORT}
-${EXTRA_ENV}
-ADMIN_USER=${GEN_USER}
-ADMIN_PASS=${GEN_PASS}
-EOF
+  write_env_file 1
 else
-  cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=${BIND_HOST}
-PORT=${FINAL_PORT}
-${EXTRA_ENV}
-EOF
+  write_env_file 0
 fi
-chmod 600 "${INSTALL_DIR}/.env"
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
@@ -436,12 +468,7 @@ fi
 
 # Strip initial plaintext ADMIN_USER/ADMIN_PASS from .env after DB user is created
 if [ "${IS_UPGRADE}" -eq 0 ]; then
-  cat > "${INSTALL_DIR}/.env" <<EOF
-HOST=${BIND_HOST}
-PORT=${FINAL_PORT}
-${EXTRA_ENV}
-EOF
-  chmod 600 "${INSTALL_DIR}/.env"
+  write_env_file 0
 fi
 
 if [ -n "${DOMAIN}" ]; then
@@ -485,6 +512,6 @@ else
   printf "  %s提示:%s 1. 请在云安全组或系统防火墙放行 %sTCP %s%s（如需 HTTPS 可传 DOMAIN=域名）。\n" "${C_YELLOW}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${FINAL_PORT}" "${C_RESET}"
 fi
 if [ "${IS_UPGRADE}" -eq 0 ]; then
-  printf "        2. 请立即保存上方随机账号密码，登录后可在「系统设置」修改，并在「转发机」添加公网节点。\n"
+  printf "        2. 请立即保存上方随机账号密码，登录后可在「系统设置」修改，并在「中继节点」接入公网中转机。\n"
 fi
 echo ""

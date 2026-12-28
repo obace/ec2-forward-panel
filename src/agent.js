@@ -12,7 +12,7 @@ const MASTER_URL = (process.env.MASTER_URL || '').trim().replace(/\/+$/, '');
 const AGENT_TOKEN = (process.env.AGENT_TOKEN || '').trim();
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 const RULES_CACHE_PATH = path.join(DATA_DIR, 'rules-cache.json');
-const UDP_TIMEOUT_MS = Number(process.env.UDP_TIMEOUT_SEC || 60) * 1000;
+const UDP_TIMEOUT_MS = Number(process.env.UDP_TIMEOUT_SEC || 120) * 1000;
 
 if (!MASTER_URL || !AGENT_TOKEN) {
   console.error('缺少环境变量 MASTER_URL 或 AGENT_TOKEN');
