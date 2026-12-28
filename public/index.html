@@ -3,108 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0ea5e9" />
-  <title>RelayGate 流量转发面板</title>
-  <link rel="icon" href="/favicon.ico?v=10" sizes="any" />
-  <link rel="icon" href="/favicon.svg?v=10" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=10" />
-  <link rel="manifest" href="/site.webmanifest?v=10" />
+  <meta name="theme-color" content="#09090b" />
+  <title>RelayGate</title>
+  <link rel="icon" href="/favicon.ico?v=13" sizes="any" />
+  <link rel="icon" href="/favicon.svg?v=13" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=13" />
+  <link rel="manifest" href="/site.webmanifest?v=13" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=13" />
 </head>
 <body>
-  <!-- Login View -->
+  <!-- Login -->
   <div id="login-view" class="login-wrapper hidden">
     <div class="login-bg-grid" aria-hidden="true"></div>
-    <div class="login-glow glow-1" aria-hidden="true"></div>
-    <div class="login-glow glow-2" aria-hidden="true"></div>
     <div class="login-card">
       <div class="login-brand">
         <div class="brand-logo-wrap lg">
-          <img src="/logo.svg?v=9" alt="RelayGate Logo" class="brand-logo-img" />
+          <img src="/logo.svg?v=13" alt="RelayGate" class="brand-logo-img" />
         </div>
         <div>
-          <div class="login-eyebrow">RELAYGATE · TRAFFIC RELAY</div>
-          <h1>RelayGate 面板</h1>
-          <p>多节点 TCP/UDP 流量转发与统一调度控制台</p>
+          <div class="login-eyebrow">RELAYGATE</div>
+          <h1>控制台登录</h1>
+          <p>分布式流量中继与远程主机管理</p>
         </div>
       </div>
 
       <form id="login-form" autocomplete="on">
         <div class="form-group">
-          <label for="login-username">管理员账号</label>
+          <label for="login-username">用户名</label>
           <div class="input-icon-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <input id="login-username" name="username" type="text" placeholder="admin" required autocomplete="username" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <input id="login-username" name="username" type="text" placeholder="请输入用户名" required autocomplete="username" />
           </div>
         </div>
         <div class="form-group">
-          <label for="login-password">登录密码</label>
+          <label for="login-password">密码</label>
           <div class="input-icon-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <input id="login-password" name="password" type="password" placeholder="请输入密码" required autocomplete="current-password" />
           </div>
         </div>
         <div id="login-error" class="form-error hidden"></div>
-        <button type="submit" id="login-submit" class="btn btn-primary btn-block btn-lg">登录控制台</button>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block btn-lg">登录</button>
       </form>
       <p class="login-hint">初始凭据位于服务端 <code>data/init-credentials.txt</code></p>
     </div>
   </div>
 
-  <!-- Main App Shell -->
+  <!-- App Shell -->
   <div id="app-view" class="app-shell hidden">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand-logo-wrap sm">
-          <img src="/logo.svg?v=9" alt="RelayGate" class="brand-logo-img" />
+          <img src="/logo.svg?v=13" alt="RelayGate" class="brand-logo-img" />
         </div>
         <div class="sidebar-title-wrap">
-          <div id="sidebar-panel-name" class="sidebar-title">RelayGate 转发面板</div>
-          <div class="sidebar-subtitle">多节点流量中继控制</div>
+          <div id="sidebar-panel-name" class="sidebar-title">RelayGate</div>
+          <div class="sidebar-subtitle">Traffic Control Plane</div>
         </div>
         <button id="sidebar-close" class="icon-btn mobile-only" aria-label="关闭菜单">✕</button>
       </div>
 
-      <div class="sidebar-section-label">控制台</div>
       <nav class="sidebar-nav">
+        <div class="nav-group-label">工作台</div>
         <button class="nav-item active" data-tab="overview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>概览总览</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>总览</span>
         </button>
         <button class="nav-item" data-tab="gateways">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-          <span>转发机</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          <span>中继节点</span>
           <span id="nav-gateways-badge" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-tab="nodes">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-          <span>目标节点</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+          <span>目标主机</span>
           <span id="nav-nodes-badge" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-tab="rules">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
-          <span>端口转发</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
+          <span>转发规则</span>
           <span id="nav-rules-badge" class="nav-badge">0</span>
         </button>
+
+        <div class="nav-group-label">资源库</div>
         <button class="nav-item" data-tab="credentials">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
-          <span>凭据库</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          <span>凭据管理</span>
           <span id="nav-creds-badge" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-tab="scripts">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          <span>快捷脚本</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span>命令模板</span>
           <span id="nav-scripts-badge" class="nav-badge">0</span>
         </button>
 
-        <div class="sidebar-section-label in-nav">系统与审计</div>
+        <div class="nav-group-label">系统</div>
         <button class="nav-item" data-tab="logs">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-          <span>操作日志</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+          <span>审计日志</span>
         </button>
         <button class="nav-item" data-tab="settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>系统设置</span>
         </button>
       </nav>
@@ -112,7 +112,7 @@
       <div class="sidebar-footer">
         <div class="ws-status">
           <span id="ws-dot" class="status-dot"></span>
-          <span id="ws-label">实时连接中...</span>
+          <span id="ws-label">连接中</span>
         </div>
         <div class="footer-user-row">
           <div class="user-chip">
@@ -120,11 +120,11 @@
             <span id="current-username" class="user-name">admin</span>
           </div>
           <div class="footer-actions">
-            <button id="theme-toggle" class="icon-btn" title="切换明暗主题" aria-label="切换明暗主题">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <button id="theme-toggle" class="icon-btn" title="切换主题" aria-label="切换主题">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             </button>
             <button id="logout-btn" class="icon-btn" title="退出登录" aria-label="退出登录">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             </button>
           </div>
         </div>
@@ -137,233 +137,164 @@
       <header class="topbar">
         <div class="topbar-left">
           <button id="menu-toggle" class="icon-btn mobile-only" aria-label="打开菜单">☰</button>
-          <div>
-            <h2 id="page-title">概览总览</h2>
-            <p id="page-subtitle" class="topbar-subtitle">总控面板运行状态与全网转发汇总</p>
-          </div>
+          <h2 id="page-title">总览</h2>
+          <span class="topbar-sep">/</span>
+          <p id="page-subtitle" class="topbar-subtitle">全网中继状态与转发链路汇总</p>
         </div>
         <div class="topbar-right">
-          <button id="topbar-add-gw" class="btn btn-secondary btn-sm">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
-            添加转发机
-          </button>
-          <button id="topbar-add-node" class="btn btn-secondary btn-sm">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
-            添加节点
-          </button>
-          <button id="topbar-add-rule" class="btn btn-primary btn-sm">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
-            新建转发
-          </button>
+          <button id="topbar-primary-btn" class="btn btn-primary btn-sm">+ 接入中继</button>
         </div>
       </header>
 
       <div class="content-area">
-        <div id="init-cred-banner" class="alert-banner warning hidden">
+        <div id="init-cred-banner" class="alert-banner hidden">
           <div class="alert-banner-left">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>安全提示：当前仍存在初始密码文件 <code>data/init-credentials.txt</code>，建议立即修改管理员密码。</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>检测到初始凭据文件 <code>data/init-credentials.txt</code>，建议立即更新管理员密码。</span>
           </div>
           <button class="btn btn-xs btn-secondary" data-goto-tab="settings">前往修改</button>
         </div>
 
-        <!-- Overview Tab -->
+        <!-- Overview -->
         <section id="tab-overview" class="tab-pane active">
-          <div class="kpi-grid">
-            <div class="kpi-card tone-emerald">
-              <div class="kpi-top">
-                <div class="kpi-label">转发机 / 在线节点</div>
-                <div class="kpi-icon emerald">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-                </div>
-              </div>
-              <div class="kpi-value tabular"><span id="kpi-gw-online">0</span> <small id="kpi-gw-total">/ 0</small></div>
-              <div class="kpi-foot" id="kpi-nodes-foot">目标节点 0 台</div>
+          <div class="metric-strip">
+            <div class="metric-cell">
+              <div class="metric-label">在线中继</div>
+              <div class="metric-val tabular"><span id="kpi-gw-online">0</span><small id="kpi-gw-total">/ 0</small></div>
+              <div class="metric-sub" id="kpi-nodes-foot">目标主机 0 台</div>
             </div>
-
-            <div class="kpi-card tone-blue">
-              <div class="kpi-top">
-                <div class="kpi-label">运行中转发规则</div>
-                <div class="kpi-icon blue">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
-                </div>
-              </div>
-              <div class="kpi-value tabular"><span id="kpi-rules-active">0</span> <small id="kpi-rules-total">/ 0</small></div>
-              <div class="kpi-foot" id="kpi-rules-foot">内置 TCP/UDP 引擎</div>
+            <div class="metric-cell">
+              <div class="metric-label">运行规则</div>
+              <div class="metric-val tabular"><span id="kpi-rules-active">0</span><small id="kpi-rules-total">/ 0</small></div>
+              <div class="metric-sub" id="kpi-rules-foot">TCP / UDP 实时中继</div>
             </div>
-
-            <div class="kpi-card tone-cyan">
-              <div class="kpi-top">
-                <div class="kpi-label">当前活跃连接</div>
-                <div class="kpi-icon cyan">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                </div>
-              </div>
-              <div class="kpi-value tabular" id="kpi-active-conns">0</div>
-              <div class="kpi-foot tabular">累计连接 <span id="kpi-total-conns">0</span> 次</div>
+            <div class="metric-cell">
+              <div class="metric-label">活跃连接</div>
+              <div class="metric-val tabular" id="kpi-active-conns">0</div>
+              <div class="metric-sub tabular">累计 <span id="kpi-total-conns">0</span> 次</div>
             </div>
-
-            <div class="kpi-card tone-violet">
-              <div class="kpi-top">
-                <div class="kpi-label">累计转发流量</div>
-                <div class="kpi-icon violet">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="m8 7 4-4 4 4"/><path d="m8 17 4 4 4-4"/></svg>
-                </div>
-              </div>
-              <div class="kpi-value tabular" id="kpi-total-traffic">0 B</div>
-              <div class="kpi-foot tabular">↓ <span id="kpi-bytes-in">0 B</span> · ↑ <span id="kpi-bytes-out">0 B</span></div>
+            <div class="metric-cell">
+              <div class="metric-label">累计流量</div>
+              <div class="metric-val tabular" id="kpi-total-traffic">0 B</div>
+              <div class="metric-sub tabular">入站 <span id="kpi-bytes-in">0 B</span> · 出站 <span id="kpi-bytes-out">0 B</span></div>
             </div>
           </div>
 
-          <!-- Live Topology Map -->
-          <div class="panel-card topology-card">
+          <div class="panel-card topo-section">
             <div class="card-header">
               <div>
-                <h3>实时转发拓扑</h3>
-                <p class="card-desc">直观查看总控面板、各转发机到目标主机的转发链路与状态（支持内网 / 公网 / 跨区多级转发）</p>
+                <h3>网络拓扑</h3>
+                <p class="card-desc">控制平面、中继节点与目标主机的实时连接与转发关系</p>
               </div>
               <div class="topo-legend">
-                <span><i class="legend-dot online"></i>在线 / 转发中</span>
-                <span><i class="legend-dot offline"></i>离线 / 异常</span>
+                <span><i class="legend-dot accent"></i>转发中</span>
+                <span><i class="legend-dot online"></i>SSH :22</span>
+                <span><i class="legend-dot rdp"></i>RDP :3389</span>
+                <span><i class="legend-dot offline"></i>离线</span>
               </div>
             </div>
-            <div id="topology-container" class="topology-container"></div>
-          </div>
-
-          <!-- Firewall / Security Group Banner -->
-          <div class="panel-card sg-card">
-            <div class="card-header">
-              <div>
-                <h3>防火墙 / 安全组放行提醒</h3>
-                <p class="card-desc">请在对应转发机的云安全组或系统防火墙中放行以下入站端口，外部才能访问转发服务</p>
-              </div>
-              <button id="copy-sg-ports" class="btn btn-secondary btn-sm">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                复制端口清单
-              </button>
-            </div>
-            <div id="sg-ports-body" class="sg-ports-body">
-              <span class="muted-text">暂无启用的转发端口</span>
-            </div>
+            <div id="topology-container" class="topology-canvas"></div>
           </div>
 
           <div class="overview-grid">
             <div class="panel-card">
               <div class="card-header">
                 <div>
-                  <h3>公网入口机（本机）监控</h3>
-                  <p class="card-desc">当前承载 Web 面板与端口转发流量的网关主机</p>
+                  <h3>入站端口放行</h3>
+                  <p class="card-desc">各中继节点防火墙 / 安全组需开放的业务端口</p>
                 </div>
-                <span id="gateway-hostname" class="badge badge-muted mono">-</span>
+                <button id="copy-sg-ports" class="btn btn-secondary btn-xs">复制全部</button>
               </div>
-
-              <div class="gauges-grid">
-                <div class="gauge-item">
-                  <div class="gauge-ring-wrap">
-                    <svg viewBox="0 0 100 100" class="gauge-svg">
-                      <circle class="gauge-track" cx="50" cy="50" r="41" />
-                      <circle id="gw-cpu-ring" class="gauge-value" cx="50" cy="50" r="41" />
-                    </svg>
-                    <div class="gauge-center tabular"><strong id="gw-cpu-pct">0%</strong><span>CPU</span></div>
-                  </div>
-                  <div id="gw-cpu" class="gauge-caption tabular">-</div>
-                </div>
-
-                <div class="gauge-item">
-                  <div class="gauge-ring-wrap">
-                    <svg viewBox="0 0 100 100" class="gauge-svg">
-                      <circle class="gauge-track" cx="50" cy="50" r="41" />
-                      <circle id="gw-mem-ring" class="gauge-value" cx="50" cy="50" r="41" />
-                    </svg>
-                    <div class="gauge-center tabular"><strong id="gw-mem-pct">0%</strong><span>内存</span></div>
-                  </div>
-                  <div id="gw-mem" class="gauge-caption tabular">-</div>
-                </div>
-
-                <div class="gauge-item">
-                  <div class="gauge-ring-wrap">
-                    <svg viewBox="0 0 100 100" class="gauge-svg">
-                      <circle class="gauge-track" cx="50" cy="50" r="41" />
-                      <circle id="gw-disk-ring" class="gauge-value" cx="50" cy="50" r="41" />
-                    </svg>
-                    <div class="gauge-center tabular"><strong id="gw-disk-pct">0%</strong><span>磁盘</span></div>
-                  </div>
-                  <div id="gw-disk" class="gauge-caption tabular">-</div>
-                </div>
-              </div>
-
-              <div class="host-meta-grid">
-                <div><span>系统负载</span><strong id="gw-load" class="mono tabular">-</strong></div>
-                <div><span>运行时长</span><strong id="gw-uptime">-</strong></div>
-                <div><span>面板端口</span><strong id="gw-panel-port" class="mono">-</strong></div>
-                <div><span>内网地址</span><strong id="gw-local-ip" class="mono">-</strong></div>
+              <div id="sg-ports-body" class="sg-list">
+                <span class="muted-text">暂无启用的转发端口</span>
               </div>
             </div>
 
             <div class="panel-card">
               <div class="card-header">
                 <div>
-                  <h3>目标节点速览</h3>
-                  <p class="card-desc">快速进入 SSH 终端或扫描开放端口</p>
+                  <h3>控制平面主机</h3>
+                  <p class="card-desc">当前管理面板所在服务器运行负载</p>
                 </div>
-                <button id="overview-refresh-nodes" class="btn btn-secondary btn-xs">刷新全部</button>
+                <span id="gateway-hostname" class="badge mono">-</span>
               </div>
-              <div id="overview-nodes-list" class="mini-list"></div>
+
+              <div class="meter-list">
+                <div>
+                  <div class="meter-top"><span>CPU</span><strong id="gw-cpu">-</strong></div>
+                  <div class="progress"><div id="gw-cpu-bar" class="progress-bar accent"></div></div>
+                </div>
+                <div>
+                  <div class="meter-top"><span>内存</span><strong id="gw-mem">-</strong></div>
+                  <div class="progress"><div id="gw-mem-bar" class="progress-bar"></div></div>
+                </div>
+                <div>
+                  <div class="meter-top"><span>根磁盘 (/)</span><strong id="gw-disk">-</strong></div>
+                  <div class="progress"><div id="gw-disk-bar" class="progress-bar"></div></div>
+                </div>
+              </div>
+
+              <div class="specs-grid">
+                <div><span>系统负载</span><strong id="gw-load" class="mono tabular">-</strong></div>
+                <div><span>运行时长</span><strong id="gw-uptime">-</strong></div>
+                <div><span>内部端口</span><strong id="gw-panel-port" class="mono">-</strong></div>
+                <div><span>本机地址</span><strong id="gw-local-ip" class="mono">-</strong></div>
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- Gateways Tab -->
+        <!-- Relay Nodes (Gateways) -->
         <section id="tab-gateways" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left">
-              <span class="muted-text">管理多台公网转发机（Relay Agent）。每台转发机主动反向加密连接总控，无需额外开放管理端口。</span>
+              <span class="muted-text">中继节点通过加密 WSS 主动反向连接控制平面，无需开放任何管理端口。</span>
             </div>
             <div class="toolbar-right">
-              <button id="gws-add-btn" class="btn btn-primary btn-sm">+ 添加转发机</button>
+              <button id="gws-add-btn" class="btn btn-primary btn-sm">+ 接入中继</button>
             </div>
           </div>
-          <div id="gateways-grid" class="nodes-grid"></div>
+          <div id="gateways-grid" class="cards-grid"></div>
         </section>
 
-        <!-- Nodes Tab -->
+        <!-- Target Hosts (Nodes) -->
         <section id="tab-nodes" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left wrap">
               <div class="input-icon-wrap search-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input id="nodes-search" type="search" class="input-search" placeholder="搜索节点名称、IP、标签..." />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="nodes-search" type="search" class="input-search" placeholder="搜索主机名称、地址、标签" />
               </div>
               <select id="nodes-filter-gw" class="select-sm">
-                <option value="">全部转发机</option>
+                <option value="">全部中继节点</option>
               </select>
               <div class="filter-pills" id="nodes-type-filter">
                 <button type="button" class="fp-btn active" data-node-filter="">全部</button>
-                <button type="button" class="fp-btn linux" data-node-filter="linux">Linux · 22</button>
-                <button type="button" class="fp-btn windows" data-node-filter="windows">Windows · 3389</button>
+                <button type="button" class="fp-btn" data-node-filter="linux">SSH :22</button>
+                <button type="button" class="fp-btn" data-node-filter="windows">RDP :3389</button>
               </div>
             </div>
             <div class="toolbar-right">
-              <button id="nodes-check-all" class="btn btn-secondary btn-sm">全部检测</button>
-              <button id="nodes-add-btn" class="btn btn-primary btn-sm">+ 添加目标节点</button>
+              <button id="nodes-check-all" class="btn btn-secondary btn-sm">检测状态</button>
+              <button id="nodes-add-btn" class="btn btn-primary btn-sm">+ 添加主机</button>
             </div>
           </div>
-          <div id="nodes-grid" class="nodes-grid"></div>
+          <div id="nodes-grid" class="cards-grid"></div>
         </section>
 
-        <!-- Rules Tab -->
+        <!-- Forwarding Rules -->
         <section id="tab-rules" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left wrap">
               <div class="input-icon-wrap search-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input id="rules-search" type="search" class="input-search" placeholder="搜索规则名称、IP、端口..." />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="rules-search" type="search" class="input-search" placeholder="搜索规则、地址或端口" />
               </div>
               <select id="rules-filter-gw" class="select-sm">
-                <option value="">全部转发机</option>
+                <option value="">全部中继节点</option>
               </select>
               <select id="rules-filter-node" class="select-sm">
-                <option value="">全部节点</option>
+                <option value="">全部目标主机</option>
               </select>
               <select id="rules-filter-proto" class="select-sm">
                 <option value="">全部协议</option>
@@ -379,23 +310,23 @@
               </select>
             </div>
             <div class="toolbar-right">
-              <button id="rules-start-all" class="btn btn-secondary btn-sm">全部启动</button>
-              <button id="rules-stop-all" class="btn btn-secondary btn-sm">全部停止</button>
-              <button id="rules-add-btn" class="btn btn-primary btn-sm">+ 新建转发</button>
+              <button id="rules-start-all" class="btn btn-secondary btn-sm">全部启用</button>
+              <button id="rules-stop-all" class="btn btn-secondary btn-sm">全部停用</button>
+              <button id="rules-add-btn" class="btn btn-primary btn-sm">+ 新建规则</button>
             </div>
           </div>
 
           <div class="panel-card table-card">
             <div class="table-wrap">
-              <table class="data-table rules-table">
+              <table class="data-table">
                 <thead>
                   <tr>
-                    <th>规则名称</th>
+                    <th>规则</th>
                     <th>协议</th>
-                    <th>转发链路（入口 → 目标）</th>
-                    <th>状态 / 连接</th>
-                    <th>流量 (入 / 出)</th>
-                    <th>开关</th>
+                    <th>转发路径</th>
+                    <th>状态</th>
+                    <th>流量</th>
+                    <th>启用</th>
                     <th class="text-right">操作</th>
                   </tr>
                 </thead>
@@ -405,33 +336,33 @@
           </div>
         </section>
 
-        <!-- Credentials Vault Tab -->
+        <!-- Credentials Vault -->
         <section id="tab-credentials" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left">
-              <span class="muted-text">保存常用的 root 密码或 PEM 私钥（AES-256-GCM 加密），添加新机器时自动填充</span>
+              <span class="muted-text">SSH 密码与私钥采用 AES-256-GCM 静态加密存储，全局主机可复用同一凭据。</span>
             </div>
             <div class="toolbar-right">
-              <button id="creds-add-btn" class="btn btn-primary btn-sm">+ 新增凭据模板</button>
+              <button id="creds-add-btn" class="btn btn-primary btn-sm">+ 新建凭据</button>
             </div>
           </div>
-          <div id="creds-grid" class="nodes-grid"></div>
+          <div id="creds-grid" class="cards-grid"></div>
         </section>
 
-        <!-- Scripts Tab -->
+        <!-- Command Templates -->
         <section id="tab-scripts" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left wrap">
               <div class="input-icon-wrap search-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input id="scripts-search" type="search" class="input-search" placeholder="搜索脚本名称、命令或分类..." />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="scripts-search" type="search" class="input-search" placeholder="搜索命令名称或内容" />
               </div>
               <select id="scripts-filter-cat" class="select-sm">
                 <option value="">全部分类</option>
               </select>
             </div>
             <div class="toolbar-right">
-              <button id="scripts-add-btn" class="btn btn-primary btn-sm">+ 新增脚本</button>
+              <button id="scripts-add-btn" class="btn btn-primary btn-sm">+ 新建模板</button>
             </div>
           </div>
           <div class="panel-card table-card">
@@ -439,10 +370,10 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>脚本名称</th>
+                    <th>名称</th>
                     <th>分类</th>
-                    <th>命令预览</th>
-                    <th>安全确认</th>
+                    <th>命令内容</th>
+                    <th>执行策略</th>
                     <th class="text-right">操作</th>
                   </tr>
                 </thead>
@@ -452,14 +383,14 @@
           </div>
         </section>
 
-        <!-- Logs Tab -->
+        <!-- Audit Logs -->
         <section id="tab-logs" class="tab-pane">
           <div class="toolbar">
             <div class="toolbar-left">
-              <span class="muted-text">显示最近 100 条关键操作记录</span>
+              <span class="muted-text">保留最近 100 条控制平面操作审计记录。</span>
             </div>
             <div class="toolbar-right">
-              <button id="logs-refresh-btn" class="btn btn-secondary btn-sm">刷新日志</button>
+              <button id="logs-refresh-btn" class="btn btn-secondary btn-sm">刷新</button>
             </div>
           </div>
           <div class="panel-card table-card">
@@ -468,10 +399,10 @@
                 <thead>
                   <tr>
                     <th>时间</th>
-                    <th>操作</th>
+                    <th>事件</th>
                     <th>对象</th>
-                    <th>详情</th>
-                    <th>用户 / IP</th>
+                    <th>明细</th>
+                    <th>操作者 / IP</th>
                   </tr>
                 </thead>
                 <tbody id="logs-tbody"></tbody>
@@ -480,73 +411,72 @@
           </div>
         </section>
 
-        <!-- Settings Tab -->
+        <!-- Settings -->
         <section id="tab-settings" class="tab-pane">
           <div class="settings-grid">
             <div class="panel-card">
-              <div class="card-header"><h3>基本与转发配置</h3></div>
+              <div class="card-header"><h3>基本配置</h3></div>
               <form id="settings-form" class="form-stack">
                 <div class="form-group">
-                  <label>面板名称</label>
-                  <input id="set-panel-name" type="text" placeholder="RelayGate 流量转发面板" />
+                  <label>控制台标题</label>
+                  <input id="set-panel-name" type="text" placeholder="RelayGate" />
                 </div>
                 <div class="form-group">
-                  <label>公网入口 IP / 域名</label>
+                  <label>默认入口地址</label>
                   <div class="input-with-btn">
-                    <input id="set-public-host" type="text" placeholder="留空将自动检测公网 IP" />
-                    <button type="button" id="detect-public-ip-btn" class="btn btn-secondary btn-sm">自动检测</button>
+                    <input id="set-public-host" type="text" placeholder="可选，留空按中继节点上报地址" />
+                    <button type="button" id="detect-public-ip-btn" class="btn btn-secondary btn-sm">自动探测</button>
                   </div>
-                  <small class="form-hint">用于生成转发规则复制地址与 SSH 连接命令</small>
                 </div>
                 <div class="form-row">
                   <div class="form-group">
-                    <label>自动推荐起始端口</label>
+                    <label>自动分配起始端口</label>
                     <input id="set-port-start" type="number" min="1024" max="65534" />
                   </div>
                   <div class="form-group">
-                    <label>自动推荐结束端口</label>
+                    <label>自动分配结束端口</label>
                     <input id="set-port-end" type="number" min="1025" max="65535" />
                   </div>
                 </div>
                 <div class="form-actions-inline">
-                  <button type="submit" class="btn btn-primary btn-sm">保存设置</button>
-                  <a href="/api/system/export" class="btn btn-secondary btn-sm">导出配置 (不含凭据)</a>
+                  <button type="submit" class="btn btn-primary btn-sm">保存配置</button>
+                  <a href="/api/system/export" class="btn btn-secondary btn-sm">导出配置 JSON</a>
                 </div>
               </form>
             </div>
 
             <div class="panel-card">
-              <div class="card-header"><h3>修改管理员账号密码</h3></div>
+              <div class="card-header"><h3>访问凭据</h3></div>
               <form id="password-form" class="form-stack">
                 <div class="form-group">
                   <label>当前密码 *</label>
                   <input id="pw-current" type="password" required autocomplete="current-password" />
                 </div>
                 <div class="form-group">
-                  <label>新用户名</label>
+                  <label>管理员用户名</label>
                   <input id="pw-username" type="text" required autocomplete="username" />
                 </div>
                 <div class="form-group">
-                  <label>新密码（留空则仅改用户名，至少 8 位）</label>
+                  <label>新密码（留空不修改，至少 8 位）</label>
                   <input id="pw-new" type="password" minlength="8" autocomplete="new-password" />
                 </div>
                 <div class="form-group">
                   <label>确认新密码</label>
                   <input id="pw-confirm" type="password" minlength="8" autocomplete="new-password" />
                 </div>
-                <button type="submit" class="btn btn-primary btn-sm">更新账号安全设置</button>
+                <button type="submit" class="btn btn-primary btn-sm">更新账号安全</button>
               </form>
             </div>
 
             <div class="panel-card span-2">
               <div class="card-header">
-                <h3>当前活跃登录会话</h3>
-                <button id="revoke-other-sessions" class="btn btn-danger-outline btn-xs">注销其他设备</button>
+                <h3>活跃会话</h3>
+                <button id="revoke-other-sessions" class="btn btn-danger-outline btn-xs">注销其他会话</button>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr><th>状态</th><th>IP 地址</th><th>客户端信息</th><th>登录时间</th><th>过期时间</th></tr>
+                    <tr><th>设备</th><th>来源 IP</th><th>User-Agent</th><th>登录时间</th><th>过期时间</th></tr>
                   </thead>
                   <tbody id="sessions-tbody"></tbody>
                 </table>
@@ -562,18 +492,18 @@
   <div id="node-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="node-modal-title">添加目标节点</h3>
+        <h3 id="node-modal-title">添加目标主机</h3>
         <button class="icon-btn" data-close-modal="node-modal">✕</button>
       </div>
       <form id="node-form">
         <input id="node-id" type="hidden" />
         <div class="modal-body">
           <div class="form-group">
-            <label>所属转发机（公网入口网关）*</label>
+            <label>所属中继节点 *</label>
             <select id="node-gateway-id" required></select>
           </div>
           <div class="form-group">
-            <label>节点类型（仅用于区分图标、端口与快捷操作）</label>
+            <label>协议类型</label>
             <div class="segmented" id="node-type-seg">
               <button type="button" class="seg-btn active" data-node-type="linux">Linux · SSH (22)</button>
               <button type="button" class="seg-btn" data-node-type="windows">Windows · RDP (3389)</button>
@@ -581,105 +511,105 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>节点名称 *</label>
-              <input id="node-name" type="text" placeholder="如：香港落地-1 / 内网-Web-1" required />
+              <label>主机名称 *</label>
+              <input id="node-name" type="text" placeholder="如：hk-app-01" required />
             </div>
             <div class="form-group">
-              <label>标签（可选）</label>
-              <input id="node-tags" type="text" placeholder="web, prod" />
+              <label>标签</label>
+              <input id="node-tags" type="text" placeholder="prod, web" />
             </div>
           </div>
           <div class="form-row">
             <div class="form-group flex-2">
               <label>目标 IP / 域名 *</label>
-              <input id="node-host" type="text" placeholder="172.31.x.x" required />
+              <input id="node-host" type="text" placeholder="IPv4 / IPv6 / 域名" required />
             </div>
             <div class="form-group flex-1">
               <label id="node-port-label">SSH 端口</label>
               <input id="node-ssh-port" type="number" min="1" max="65535" value="22" required />
             </div>
           </div>
-          <div id="node-windows-hint" class="windows-info-banner hidden">
-            远程桌面 (3389) 节点无需 SSH 密码，也不执行 SSH 检测，保存后可一键创建 RDP 转发。
+          <div id="node-windows-hint" class="info-banner hidden">
+            RDP 主机无需配置 SSH 凭据，亦不执行 SSH 健康探测；保存后可直接生成端口转发。
           </div>
           <div id="node-linux-auth-section">
-          <div class="form-group">
-            <label>凭据模板（保存过的 root 账号密码 / 私钥可一键复用）</label>
-            <select id="node-credential-id">
-              <option value="">-- 手动填写 SSH 凭据 --</option>
-            </select>
-          </div>
-          <div id="node-cred-hint-box" class="cred-linked-banner hidden">
-            <span>已关联凭据模板，无需重复输入密码或私钥。</span>
-            <button type="button" id="node-cred-detach-btn" class="btn btn-xs btn-secondary">改为手动</button>
-          </div>
-          <div id="node-manual-auth-wrap">
-          <div class="form-group">
-            <label>SSH 用户名 *</label>
-            <input id="node-username" type="text" value="ubuntu" required />
-            <div class="chip-row">
-              <button type="button" class="chip" data-fill-user="root">root</button>
-              <button type="button" class="chip" data-fill-user="ubuntu">ubuntu</button>
-              <button type="button" class="chip" data-fill-user="ec2-user">ec2-user</button>
-              <button type="button" class="chip" data-fill-user="admin">admin</button>
-              <button type="button" class="chip" data-fill-user="centos">centos</button>
-            </div>
-          </div>
-          <div class="form-group">
-            <label>认证方式</label>
-            <div class="segmented">
-              <button type="button" class="seg-btn active" data-auth-type="password">用户名 + 密码</button>
-              <button type="button" class="seg-btn" data-auth-type="key">SSH 私钥 (.pem)</button>
-            </div>
-          </div>
-          <div id="node-password-fields" class="form-group">
-            <label>SSH 密码 <span id="node-password-hint" class="muted-inline"></span></label>
-            <input id="node-password" type="password" placeholder="请输入 SSH 密码" autocomplete="new-password" />
-          </div>
-          <div id="node-key-fields" class="hidden">
             <div class="form-group">
-              <div class="label-row">
-                <label>SSH 私钥内容 (.pem / OpenSSH) <span id="node-key-hint" class="muted-inline"></span></label>
-                <label class="file-btn">
-                  选择 .pem 文件
-                  <input id="node-key-file" type="file" accept=".pem,.key,.txt,*" hidden />
+              <label>凭据模板</label>
+              <select id="node-credential-id">
+                <option value="">手动输入 SSH 凭据</option>
+              </select>
+            </div>
+            <div id="node-cred-hint-box" class="cred-linked-banner hidden">
+              <span>已关联凭据模板</span>
+              <button type="button" id="node-cred-detach-btn" class="btn btn-xs btn-secondary">改为手动</button>
+            </div>
+            <div id="node-manual-auth-wrap">
+              <div class="form-group">
+                <label>SSH 用户名 *</label>
+                <input id="node-username" type="text" value="root" required />
+                <div class="chip-row">
+                  <button type="button" class="chip" data-fill-user="root">root</button>
+                  <button type="button" class="chip" data-fill-user="ubuntu">ubuntu</button>
+                  <button type="button" class="chip" data-fill-user="ec2-user">ec2-user</button>
+                  <button type="button" class="chip" data-fill-user="admin">admin</button>
+                  <button type="button" class="chip" data-fill-user="centos">centos</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>认证方式</label>
+                <div class="segmented">
+                  <button type="button" class="seg-btn active" data-auth-type="password">密码</button>
+                  <button type="button" class="seg-btn" data-auth-type="key">SSH 私钥</button>
+                </div>
+              </div>
+              <div id="node-password-fields" class="form-group">
+                <label>SSH 密码 <span id="node-password-hint" class="muted-inline"></span></label>
+                <input id="node-password" type="password" placeholder="请输入 SSH 密码" autocomplete="new-password" />
+              </div>
+              <div id="node-key-fields" class="hidden">
+                <div class="form-group">
+                  <div class="label-row">
+                    <label>SSH 私钥 <span id="node-key-hint" class="muted-inline"></span></label>
+                    <label class="file-btn">
+                      导入文件
+                      <input id="node-key-file" type="file" accept=".pem,.key,.txt,*" hidden />
+                    </label>
+                  </div>
+                  <textarea id="node-private-key" rows="5" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."></textarea>
+                </div>
+                <div class="form-group">
+                  <label>私钥口令（可选）</label>
+                  <input id="node-passphrase" type="password" placeholder="无口令请留空" autocomplete="new-password" />
+                </div>
+              </div>
+              <div id="node-save-cred-wrap" class="save-cred-box">
+                <label class="checkbox-row">
+                  <input id="node-save-as-cred" type="checkbox" />
+                  <span>保存至凭据管理供其他主机复用</span>
                 </label>
+                <div id="node-save-cred-extra" class="form-row hidden" style="margin-top:8px;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <input id="node-save-cred-name" type="text" placeholder="模板名称，如：通用 root" />
+                  </div>
+                  <label class="checkbox-row" style="align-self:center;white-space:nowrap;">
+                    <input id="node-save-cred-default" type="checkbox" checked />
+                    <span>设为默认</span>
+                  </label>
+                </div>
               </div>
-              <textarea id="node-private-key" rows="5" placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;..."></textarea>
             </div>
-            <div class="form-group">
-              <label>私钥口令（如无请留空）</label>
-              <input id="node-passphrase" type="password" placeholder="可选" autocomplete="new-password" />
-            </div>
-          </div>
-          <div id="node-save-cred-wrap" class="save-cred-box">
-            <label class="checkbox-row">
-              <input id="node-save-as-cred" type="checkbox" />
-              <span>同时保存到「凭据库」，下次添加机器自动复用</span>
-            </label>
-            <div id="node-save-cred-extra" class="form-row hidden" style="margin-top:8px;">
-              <div class="form-group" style="margin-bottom:0;">
-                <input id="node-save-cred-name" type="text" placeholder="模板名称，如：默认 root 密码" />
-              </div>
-              <label class="checkbox-row" style="align-self:center;white-space:nowrap;">
-                <input id="node-save-cred-default" type="checkbox" checked />
-                <span>设为默认</span>
-              </label>
-            </div>
-          </div>
-          </div>
           </div>
           <div class="form-group">
             <label>备注</label>
-            <input id="node-notes" type="text" placeholder="用途说明，如：运行 Nginx / 远程桌面" />
+            <input id="node-notes" type="text" placeholder="可选说明" />
           </div>
           <div id="node-test-result" class="test-result hidden"></div>
         </div>
         <div class="modal-footer">
-          <button type="button" id="node-test-btn" class="btn btn-secondary">测试连接</button>
+          <button type="button" id="node-test-btn" class="btn btn-secondary">测试连通</button>
           <div class="spacer"></div>
           <button type="button" class="btn btn-ghost" data-close-modal="node-modal">取消</button>
-          <button type="submit" id="node-save-btn" class="btn btn-primary">保存节点</button>
+          <button type="submit" id="node-save-btn" class="btn btn-primary">保存</button>
         </div>
       </form>
     </div>
@@ -689,29 +619,29 @@
   <div id="rule-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="rule-modal-title">新建端口转发</h3>
+        <h3 id="rule-modal-title">新建转发规则</h3>
         <button class="icon-btn" data-close-modal="rule-modal">✕</button>
       </div>
       <form id="rule-form">
         <input id="rule-id" type="hidden" />
         <div class="modal-body">
           <div class="form-group">
-            <label>所属转发机（公网入口网关）*</label>
+            <label>所属中继节点 *</label>
             <select id="rule-gateway-id" required></select>
           </div>
           <div class="form-group">
-            <label>关联目标节点（可选，选择后自动填入转发机与目标地址）</label>
+            <label>关联目标主机（可选）</label>
             <select id="rule-node-id">
-              <option value="">-- 手动填写目标 IP --</option>
+              <option value="">手动指定目标地址</option>
             </select>
           </div>
           <div class="form-row">
             <div class="form-group flex-2">
               <label>规则名称 *</label>
-              <input id="rule-name" type="text" placeholder="如：Web 转发 / 远程桌面" required />
+              <input id="rule-name" type="text" placeholder="如：web-ingress" required />
             </div>
             <div class="form-group flex-1">
-              <label>协议</label>
+              <label>传输协议</label>
               <select id="rule-protocol">
                 <option value="tcp">TCP</option>
                 <option value="udp">UDP</option>
@@ -721,43 +651,41 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>公网监听地址</label>
+              <label>监听地址</label>
               <input id="rule-listen-host" type="text" value="0.0.0.0" />
             </div>
             <div class="form-group">
-              <label>公网监听端口 *</label>
+              <label>监听端口 *</label>
               <div class="input-with-btn">
                 <input id="rule-listen-port" type="number" min="1" max="65535" placeholder="10080" required />
-                <button type="button" id="suggest-port-btn" class="btn btn-secondary btn-sm">推荐</button>
+                <button type="button" id="suggest-port-btn" class="btn btn-secondary btn-sm">自动</button>
               </div>
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
               <label>目标 IP / 域名 *</label>
-              <input id="rule-target-host" type="text" placeholder="IP 或域名（支持内网与公网）" required />
+              <input id="rule-target-host" type="text" placeholder="支持内网或公网地址" required />
             </div>
             <div class="form-group">
               <label>目标端口 *</label>
               <input id="rule-target-port" type="number" min="1" max="65535" placeholder="80" required />
             </div>
           </div>
-          <div class="forward-preview" id="rule-preview">
-            入口地址:port → 目标地址:port
-          </div>
+          <div class="forward-preview" id="rule-preview">TCP · entry:port → target:port</div>
           <div class="form-group">
             <label>备注</label>
             <input id="rule-notes" type="text" placeholder="可选说明" />
           </div>
           <label class="checkbox-row">
             <input id="rule-enabled" type="checkbox" checked />
-            <span>保存后立即启动转发</span>
+            <span>保存后立即下发并启用</span>
           </label>
         </div>
         <div class="modal-footer">
           <div class="spacer"></div>
           <button type="button" class="btn btn-ghost" data-close-modal="rule-modal">取消</button>
-          <button type="submit" id="rule-save-btn" class="btn btn-primary">保存规则</button>
+          <button type="submit" id="rule-save-btn" class="btn btn-primary">保存</button>
         </div>
       </form>
     </div>
@@ -768,13 +696,13 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h3 id="scan-modal-title">扫描目标监听端口</h3>
+          <h3 id="scan-modal-title">监听端口扫描</h3>
           <p id="scan-modal-subtitle" class="card-desc"></p>
         </div>
         <button class="icon-btn" data-close-modal="scan-modal">✕</button>
       </div>
       <div class="modal-body" id="scan-modal-body">
-        <div class="empty-state">正在通过 SSH 扫描监听端口...</div>
+        <div class="empty-state">扫描中...</div>
       </div>
       <div class="modal-footer">
         <button type="button" id="scan-rescan-btn" class="btn btn-secondary">重新扫描</button>
@@ -788,7 +716,7 @@
   <div id="cred-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="cred-modal-title">新增凭据模板</h3>
+        <h3 id="cred-modal-title">新建凭据</h3>
         <button class="icon-btn" data-close-modal="cred-modal">✕</button>
       </div>
       <form id="cred-form">
@@ -796,11 +724,11 @@
         <div class="modal-body">
           <div class="form-row">
             <div class="form-group flex-2">
-              <label>模板名称 *</label>
-              <input id="cred-name" type="text" placeholder="如：默认 root 密码" required />
+              <label>名称 *</label>
+              <input id="cred-name" type="text" placeholder="如：生产通用 root" required />
             </div>
             <div class="form-group flex-1">
-              <label>SSH 用户名 *</label>
+              <label>用户名 *</label>
               <input id="cred-username" type="text" value="root" required />
             </div>
           </div>
@@ -813,28 +741,28 @@
           <div class="form-group">
             <label>认证方式</label>
             <div class="segmented" id="cred-auth-seg">
-              <button type="button" class="seg-btn active" data-cred-auth="password">用户名 + 密码</button>
-              <button type="button" class="seg-btn" data-cred-auth="key">SSH 私钥 (.pem)</button>
+              <button type="button" class="seg-btn active" data-cred-auth="password">密码</button>
+              <button type="button" class="seg-btn" data-cred-auth="key">SSH 私钥</button>
             </div>
           </div>
           <div id="cred-password-fields" class="form-group">
-            <label>SSH 密码 <span id="cred-password-hint" class="muted-inline"></span></label>
-            <input id="cred-password" type="password" placeholder="请输入通用 SSH 密码" autocomplete="new-password" />
+            <label>密码 <span id="cred-password-hint" class="muted-inline"></span></label>
+            <input id="cred-password" type="password" placeholder="请输入 SSH 密码" autocomplete="new-password" />
           </div>
           <div id="cred-key-fields" class="hidden">
             <div class="form-group">
               <div class="label-row">
-                <label>SSH 私钥内容 <span id="cred-key-hint" class="muted-inline"></span></label>
+                <label>私钥内容 <span id="cred-key-hint" class="muted-inline"></span></label>
                 <label class="file-btn">
-                  选择 .pem 文件
+                  导入文件
                   <input id="cred-key-file" type="file" accept=".pem,.key,.txt,*" hidden />
                 </label>
               </div>
               <textarea id="cred-private-key" rows="5" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."></textarea>
             </div>
             <div class="form-group">
-              <label>私钥口令（如无请留空）</label>
-              <input id="cred-passphrase" type="password" placeholder="可选" autocomplete="new-password" />
+              <label>私钥口令（可选）</label>
+              <input id="cred-passphrase" type="password" placeholder="无口令请留空" autocomplete="new-password" />
             </div>
           </div>
           <div class="form-group">
@@ -843,19 +771,19 @@
           </div>
           <label class="checkbox-row">
             <input id="cred-is-default" type="checkbox" />
-            <span>设为默认凭据（添加新节点时自动选中）</span>
+            <span>设为默认凭据</span>
           </label>
           <div id="cred-sync-wrap" class="hidden" style="margin-top:8px;">
             <label class="checkbox-row">
               <input id="cred-sync-nodes" type="checkbox" checked />
-              <span>同时同步更新所有已关联此模板的目标节点凭据</span>
+              <span>同步更新所有已关联此凭据的目标主机</span>
             </label>
           </div>
         </div>
         <div class="modal-footer">
           <div class="spacer"></div>
           <button type="button" class="btn btn-ghost" data-close-modal="cred-modal">取消</button>
-          <button type="submit" id="cred-save-btn" class="btn btn-primary">保存凭据</button>
+          <button type="submit" id="cred-save-btn" class="btn btn-primary">保存</button>
         </div>
       </form>
     </div>
@@ -865,7 +793,7 @@
   <div id="script-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="script-modal-title">新增快捷脚本</h3>
+        <h3 id="script-modal-title">新建命令模板</h3>
         <button class="icon-btn" data-close-modal="script-modal">✕</button>
       </div>
       <form id="script-form">
@@ -873,76 +801,39 @@
         <div class="modal-body">
           <div class="form-row">
             <div class="form-group flex-2">
-              <label>脚本名称 *</label>
-              <input id="script-name" type="text" placeholder="如：查看 Nginx 状态" required />
+              <label>名称 *</label>
+              <input id="script-name" type="text" placeholder="如：检查 Nginx 状态" required />
             </div>
             <div class="form-group flex-1">
               <label>分类</label>
-              <input id="script-category" type="text" list="script-cat-list" placeholder="自定义" value="自定义" />
+              <input id="script-category" type="text" list="script-cat-list" value="自定义" />
               <datalist id="script-cat-list">
                 <option value="系统监控"></option>
-                <option value="网络与端口"></option>
+                <option value="网络诊断"></option>
                 <option value="运维部署"></option>
                 <option value="自定义"></option>
               </datalist>
             </div>
           </div>
           <div class="form-group">
-            <label>说明（可选）</label>
-            <input id="script-desc" type="text" placeholder="简短描述这个脚本的作用" />
+            <label>说明</label>
+            <input id="script-desc" type="text" placeholder="可选说明" />
           </div>
           <div class="form-group">
-            <label>命令 / Shell 脚本内容 *</label>
-            <textarea id="script-command" rows="6" placeholder="支持单行命令或多行 Shell 脚本，例如：&#10;systemctl status nginx --no-pager" required></textarea>
+            <label>Shell 命令 / 脚本 *</label>
+            <textarea id="script-command" rows="6" placeholder="systemctl status nginx --no-pager" required></textarea>
           </div>
           <label class="checkbox-row">
             <input id="script-confirm" type="checkbox" />
-            <span>高危命令（点击执行前弹出二次确认框）</span>
+            <span>执行前需要二次确认</span>
           </label>
         </div>
         <div class="modal-footer">
           <div class="spacer"></div>
           <button type="button" class="btn btn-ghost" data-close-modal="script-modal">取消</button>
-          <button type="submit" id="script-save-btn" class="btn btn-primary">保存脚本</button>
+          <button type="submit" id="script-save-btn" class="btn btn-primary">保存</button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- Web SSH Overlay -->
-  <div id="ssh-modal" class="modal-backdrop hidden">
-    <div class="modal modal-terminal" id="ssh-modal-box">
-      <div class="terminal-header">
-        <div class="terminal-title">
-          <div class="mac-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <span id="ssh-status-dot" class="status-dot"></span>
-          <strong id="ssh-title">Web SSH 终端</strong>
-          <span id="ssh-status-text" class="muted-inline">准备连接...</span>
-        </div>
-        <div class="terminal-actions">
-          <button id="ssh-scripts-toggle" class="btn btn-xs btn-secondary">快捷命令</button>
-          <button id="ssh-reconnect-btn" class="btn btn-xs btn-secondary">重连</button>
-          <button id="ssh-fullscreen-btn" class="btn btn-xs btn-secondary">全屏</button>
-          <button id="ssh-close-btn" class="btn btn-xs btn-danger-outline">断开关闭</button>
-        </div>
-      </div>
-      <div class="terminal-body">
-        <div id="terminal-container" class="terminal-container"></div>
-        <aside id="ssh-scripts-drawer" class="ssh-scripts-drawer">
-          <div class="drawer-head">
-            <strong>快捷命令 / 脚本</strong>
-            <button type="button" id="drawer-add-script" class="btn btn-xs btn-primary">+ 新建</button>
-          </div>
-          <div class="drawer-tools">
-            <input id="drawer-scripts-search" type="search" class="drawer-search" placeholder="搜索命令..." />
-            <label class="checkbox-row drawer-autorun">
-              <input id="drawer-auto-exec" type="checkbox" checked />
-              <span>点击立即执行（自动回车）</span>
-            </label>
-          </div>
-          <div id="drawer-scripts-list" class="drawer-scripts-list"></div>
-        </aside>
-      </div>
     </div>
   </div>
 
@@ -950,29 +841,29 @@
   <div id="gw-modal" class="modal-backdrop hidden">
     <div class="modal modal-md">
       <div class="modal-header">
-        <h3 id="gw-modal-title">添加公网转发机</h3>
+        <h3 id="gw-modal-title">接入中继节点</h3>
         <button class="icon-btn" data-close-modal="gw-modal">✕</button>
       </div>
       <form id="gw-form">
         <input id="gw-id" type="hidden" />
         <div class="modal-body">
           <div class="form-group">
-            <label>转发机名称 *</label>
-            <input id="gw-name" type="text" placeholder="如：东京转发机-1" required />
+            <label>节点名称 *</label>
+            <input id="gw-name" type="text" placeholder="如：relay-tokyo-01" required />
           </div>
           <div class="form-group">
-            <label>公网 IP / 域名（可选，Agent 上线后自动上报）</label>
-            <input id="gw-public-host" type="text" placeholder="留空将自动获取" />
+            <label>公网地址（可选，Agent 上线后自动上报）</label>
+            <input id="gw-public-host" type="text" placeholder="IP 或域名" />
           </div>
           <div class="form-group">
             <label>备注</label>
-            <input id="gw-notes" type="text" placeholder="如：东京入口机，负责转发 Web 与游戏流量" />
+            <input id="gw-notes" type="text" placeholder="可选说明" />
           </div>
         </div>
         <div class="modal-footer">
           <div class="spacer"></div>
           <button type="button" class="btn btn-ghost" data-close-modal="gw-modal">取消</button>
-          <button type="submit" id="gw-save-btn" class="btn btn-primary">保存并生成安装命令</button>
+          <button type="submit" id="gw-save-btn" class="btn btn-primary">创建并获取命令</button>
         </div>
       </form>
     </div>
@@ -983,8 +874,8 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h3 id="agent-cmd-title">转发机 Agent 一键接入命令</h3>
-          <p class="card-desc">登录对应的公网转发机执行以下命令，几秒内即可自动连接上线（Token 仅本次展示）</p>
+          <h3 id="agent-cmd-title">Agent 接入命令</h3>
+          <p class="card-desc">在目标中继节点上执行以下命令完成反向加密接入（Token 仅此次展示）</p>
         </div>
         <button class="icon-btn" data-close-modal="agent-cmd-modal">✕</button>
       </div>
@@ -992,14 +883,50 @@
         <div class="cmd-box-wrap">
           <pre id="agent-cmd-text" class="cmd-box"></pre>
         </div>
-        <div class="windows-info-banner" style="margin-top:12px;">
-          Agent 通过加密 WSS 主动反向连接总控，转发机<strong>无需开放任何管理端口</strong>；只需在云安全组或防火墙放行你创建的转发业务端口。
+        <div class="info-banner" style="margin-top:12px;">
+          Agent 通过 WSS 主动连接控制平面，中继节点无需开放任何管理端口；仅需放行业务转发端口。
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" id="copy-agent-cmd-btn" class="btn btn-primary">复制一键安装命令</button>
+        <button type="button" id="copy-agent-cmd-btn" class="btn btn-primary">复制命令</button>
         <div class="spacer"></div>
-        <button type="button" class="btn btn-secondary" data-close-modal="agent-cmd-modal">完成</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="agent-cmd-modal">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Web SSH Overlay -->
+  <div id="ssh-modal" class="modal-backdrop hidden">
+    <div class="modal modal-terminal" id="ssh-modal-box">
+      <div class="terminal-header">
+        <div class="terminal-title">
+          <span id="ssh-status-dot" class="status-dot"></span>
+          <strong id="ssh-title">Web SSH</strong>
+          <span id="ssh-status-text" class="muted-inline">连接中</span>
+        </div>
+        <div class="terminal-actions">
+          <button id="ssh-scripts-toggle" class="btn btn-xs btn-secondary">命令模板</button>
+          <button id="ssh-reconnect-btn" class="btn btn-xs btn-secondary">重连</button>
+          <button id="ssh-fullscreen-btn" class="btn btn-xs btn-secondary">全屏</button>
+          <button id="ssh-close-btn" class="btn btn-xs btn-danger-outline">关闭</button>
+        </div>
+      </div>
+      <div class="terminal-body">
+        <div id="terminal-container" class="terminal-container"></div>
+        <aside id="ssh-scripts-drawer" class="ssh-scripts-drawer">
+          <div class="drawer-head">
+            <strong>命令模板</strong>
+            <button type="button" id="drawer-add-script" class="btn btn-xs btn-secondary">+ 新建</button>
+          </div>
+          <div class="drawer-tools">
+            <input id="drawer-scripts-search" type="search" class="drawer-search" placeholder="筛选模板" />
+            <label class="checkbox-row drawer-autorun">
+              <input id="drawer-auto-exec" type="checkbox" checked />
+              <span>点击后自动执行</span>
+            </label>
+          </div>
+          <div id="drawer-scripts-list" class="drawer-scripts-list"></div>
+        </aside>
       </div>
     </div>
   </div>
@@ -1012,7 +939,7 @@
         <button class="icon-btn" data-close-modal="confirm-modal">✕</button>
       </div>
       <div class="modal-body">
-        <p id="confirm-message"></p>
+        <p id="confirm-message" style="margin:0;color:var(--text-secondary);"></p>
       </div>
       <div class="modal-footer">
         <div class="spacer"></div>
@@ -1026,6 +953,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=12"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

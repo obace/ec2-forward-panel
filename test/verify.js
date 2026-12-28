@@ -94,7 +94,7 @@ async function run() {
   const unauthNodes = await api('/api/nodes');
   assert.equal(unauthNodes.status, 401);
   const htmlText = await (await fetch(`${BASE_URL}/`)).text();
-  assert.ok(htmlText.includes('RelayGate 流量转发面板'), 'Index HTML should load');
+  assert.ok(htmlText.includes('<title>RelayGate</title>'), 'Index HTML should load');
   assert.equal((await fetch(`${BASE_URL}/vendor/xterm/xterm.js`)).status, 200);
   assert.equal((await fetch(`${BASE_URL}/agent-install.sh`)).status, 200);
   assert.equal((await fetch(`${BASE_URL}/api/agent/bundle.tar.gz`)).status, 401);
