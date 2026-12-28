@@ -371,6 +371,7 @@
 
     if (tab === 'logs') loadLogs();
     if (tab === 'gateways') loadGateways();
+    if (tab === 'nodes') renderNodes();
     if (tab === 'credentials') loadCredentials();
     if (tab === 'scripts') loadScripts();
     if (tab === 'settings') { loadSettings(); loadSessions(); }
@@ -425,6 +426,7 @@
     state.exposedPorts = data.exposedPorts || { tcp: [], udp: [], byGateway: [] };
     $('nav-rules-badge').textContent = state.rules.length;
     renderRules();
+    renderNodes();
     renderSgPorts();
     renderTopology();
   }
@@ -512,11 +514,14 @@
           }
           state.forwardSummary = msg.forwardSummary;
           state.exposedPorts = msg.exposedPorts;
+          const prevRuleSig = (state.rules || []).map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.listenPort}:${r.targetHost}:${r.targetPort}`).join('|');
           state.rules = msg.rules || [];
+          const nextRuleSig = state.rules.map((r) => `${r.id}:${r.nodeId}:${r.gatewayId}:${r.listenPort}:${r.targetHost}:${r.targetPort}`).join('|');
           $('nav-rules-badge').textContent = state.rules.length;
           renderOverview();
           if (state.activeTab === 'overview') renderTopology();
           if (state.activeTab === 'gateways') renderGateways();
+          if (state.activeTab === 'nodes' && prevRuleSig !== nextRuleSig) renderNodes();
           if (state.activeTab === 'rules' && !state.pointerDownInRules) renderRules();
         }
       } catch (_) {}
@@ -892,7 +897,11 @@
     const gwHost = gatewayPublicHost(n.gatewayId);
 
     if (isWin) {
-      const rdpRule = state.rules.find((r) => (r.nodeId === n.id || (Number(r.gatewayId) === Number(n.gatewayId) && r.targetHost === n.host)) && Number(r.targetPort) === Number(n.sshPort || 3389));
+      const targetPort = Number(n.sshPort || 3389);
+      const rdpRule = state.rules.find((r) => (
+        Number(r.nodeId) === Number(n.id) ||
+        (Number(r.gatewayId) === Number(n.gatewayId) && String(r.targetHost || '').trim() === String(n.host || '').trim())
+      ) && Number(r.targetPort) === targetPort);
       return `
         <div class="entity-card">
           <div class="entity-head">
