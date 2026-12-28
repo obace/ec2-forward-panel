@@ -1,6 +1,6 @@
 {
   "name": "ec2-forward-panel",
-  "version": "1.0.0",
+  "version": "2.2.0",
   "description": "",
   "main": "src/server.js",
   "scripts": {

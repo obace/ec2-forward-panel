@@ -5,7 +5,7 @@
   <p>轻量级分布式流量转发与远程主机管理控制台 · 开源自托管</p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.1.0-2563eb?style=flat-square" alt="Version" />
+    <img src="https://img.shields.io/badge/version-v2.2.0-2563eb?style=flat-square" alt="Version" />
     <img src="https://img.shields.io/badge/Node.js-22%2B-10b981?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22+" />
     <img src="https://img.shields.io/badge/architecture-Master%20%2B%20Agent-0ea5e9?style=flat-square" alt="Architecture" />
     <img src="https://img.shields.io/badge/encryption-AES--256--GCM-6366f1?style=flat-square" alt="Encryption" />

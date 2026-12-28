@@ -7,7 +7,7 @@ const ForwardCore = require('./services/forwardCore');
 const { getHostMetrics, detectPublicIp } = require('./services/hostInfo');
 const { fetchNodeMetrics, scanNodePorts, attachWebSSH } = require('./services/ssh');
 
-const AGENT_VERSION = '2.1.0';
+const AGENT_VERSION = '2.2.0';
 const MASTER_URL = (process.env.MASTER_URL || '').trim().replace(/\/+$/, '');
 const AGENT_TOKEN = (process.env.AGENT_TOKEN || '').trim();
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
