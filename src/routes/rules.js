@@ -69,6 +69,7 @@ function validateRuleInput(body) {
   }
 
   let gatewayId = body?.gatewayId ? Number(body.gatewayId) : (node?.gateway_id || localForwarder.getLocalGatewayId());
+  if (!gatewayId) return { error: '请先在「转发机」页面添加至少一台转发机' };
   const gw = db.prepare('SELECT id FROM gateways WHERE id = ?').get(gatewayId);
   if (!gw) return { error: '所选转发机（网关）不存在' };
 

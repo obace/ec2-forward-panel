@@ -288,7 +288,7 @@
   function defaultGatewayId() {
     const remote = state.gateways.find((g) => !g.isLocal);
     if (remote) return remote.id;
-    return state.gateways[0]?.id || 1;
+    return state.gateways[0]?.id || null;
   }
 
   // Theme
@@ -1195,6 +1195,12 @@
   }
 
   function openNodeModal(node = null, prefillGwId = null) {
+    if (!node && !state.gateways.length) {
+      toast('请先添加至少一台转发机，再添加目标节点', 'warning');
+      switchTab('gateways');
+      openGwModal();
+      return;
+    }
     $('node-form').reset();
     $('node-test-result').classList.add('hidden');
     $('node-id').value = node ? node.id : '';
@@ -1455,6 +1461,12 @@
   }
 
   async function openRuleModal(rule = null, prefill = null) {
+    if (!rule && !state.gateways.length) {
+      toast('请先添加至少一台转发机，再创建转发规则', 'warning');
+      switchTab('gateways');
+      openGwModal();
+      return;
+    }
     renderGatewaySelectOptions();
     renderNodeFilterOptions();
     $('rule-form').reset();
@@ -2065,7 +2077,7 @@
         } else if (action === 'gw-delete') {
           const gw = state.gateways.find((g) => g.id === id);
           if (!gw) return;
-          confirmAction('删除转发机', `确定删除转发机「${gw.name}」吗？其下属转发规则会被删除，关联节点会迁移到本机网关保留。`, async () => {
+          confirmAction('删除转发机', `确定删除转发机「${gw.name}」吗？其下属目标节点和转发规则会一并删除。`, async () => {
             await api(`/api/gateways/${id}`, { method: 'DELETE' });
             toast('转发机已删除', 'success');
             await Promise.all([loadGateways(), loadNodes(), loadRules()]);

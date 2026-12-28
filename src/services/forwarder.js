@@ -12,13 +12,14 @@ class LocalForwarder {
 
   getLocalGatewayId() {
     const row = getDb().prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
-    return row ? row.id : 1;
+    return row ? row.id : null;
   }
 
   startEngine() {
     const localGwId = this.getLocalGatewayId();
+    if (!localGwId) return; // Pure Master mode: forwarding runs on remote Relay Agents
     const rules = getDb()
-      .prepare('SELECT * FROM rules WHERE enabled = 1 AND (gateway_id = ? OR gateway_id IS NULL) ORDER BY id ASC')
+      .prepare('SELECT * FROM rules WHERE enabled = 1 AND gateway_id = ? ORDER BY id ASC')
       .all(localGwId);
     for (const rule of rules) {
       this.core.startRule(rule).catch((err) => {
@@ -91,12 +92,14 @@ class LocalForwarder {
     const start = Math.max(1024, Math.min(65000, Number(preferredBase || getSetting('port_range_start', '10000'))));
     const end = Math.max(start + 1, Math.min(65535, Number(getSetting('port_range_end', '60000'))));
     const gwId = gatewayId ? Number(gatewayId) : this.getLocalGatewayId();
-    const used = new Set(
-      getDb()
-        .prepare('SELECT listen_port FROM rules WHERE gateway_id = ?')
-        .all(gwId)
-        .map((r) => Number(r.listen_port))
-    );
+    const used = gwId
+      ? new Set(
+          getDb()
+            .prepare('SELECT listen_port FROM rules WHERE gateway_id = ?')
+            .all(gwId)
+            .map((r) => Number(r.listen_port))
+        )
+      : new Set();
     for (let port = start; port <= end; port++) {
       if (!used.has(port)) return port;
     }

@@ -93,7 +93,7 @@ rand_alnum() {
 
 rand_password() {
   local len="$1"
-  head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9!@#%^&*_+-=' | head -c "${len}" || true
+  head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9!@#%^&*_=-' | head -c "${len}" || true
 }
 
 port_in_use() {

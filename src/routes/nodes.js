@@ -24,8 +24,8 @@ function getDefaultGatewayId() {
   const db = getDb();
   const remote = db.prepare('SELECT id FROM gateways WHERE is_local = 0 ORDER BY id ASC LIMIT 1').get();
   if (remote) return remote.id;
-  const local = db.prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
-  return local ? local.id : 1;
+  const any = db.prepare('SELECT id FROM gateways ORDER BY id ASC LIMIT 1').get();
+  return any ? any.id : null;
 }
 
 function serializeNode(row, ruleCountMap = new Map(), credMap = new Map(), gwMap = new Map()) {
@@ -82,6 +82,7 @@ function validateNodeInput(body, isUpdate = false) {
   const gatewayId = body?.gatewayId ? Number(body.gatewayId) : getDefaultGatewayId();
   let cred = null;
 
+  if (!gatewayId) return { error: '请先在「转发机」页面添加至少一台转发机' };
   const gw = getDb().prepare('SELECT id FROM gateways WHERE id = ?').get(gatewayId);
   if (!gw) return { error: '所选转发机（网关）不存在' };
 

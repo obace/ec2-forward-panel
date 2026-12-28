@@ -253,22 +253,15 @@ function runMigrations() {
     db.exec('ALTER TABLE rules ADD COLUMN gateway_id INTEGER');
   }
 
-  // Ensure default local gateway exists so existing single-node setups migrate seamlessly
-  let localGw = db.prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
-  if (!localGw) {
-    const now = Date.now();
-    const res = db
-      .prepare(
-        `INSERT INTO gateways (name, region, public_host, is_local, status, notes, created_at, updated_at)
-         VALUES (?, '', '', 1, 'online', '总控面板本机（可直接转发，也可仅作管理使用）', ?, ?)`
-      )
-      .run('本机网关 (Master)', now, now);
-    localGw = { id: Number(res.lastInsertRowid) };
+  // Pure Master mode: remove unused legacy local gateway if it has no nodes or rules
+  const localGws = db.prepare('SELECT id FROM gateways WHERE is_local = 1').all();
+  for (const lg of localGws) {
+    const nCnt = db.prepare('SELECT COUNT(*) AS cnt FROM nodes WHERE gateway_id = ?').get(lg.id)?.cnt || 0;
+    const rCnt = db.prepare('SELECT COUNT(*) AS cnt FROM rules WHERE gateway_id = ?').get(lg.id)?.cnt || 0;
+    if (nCnt === 0 && rCnt === 0) {
+      db.prepare('DELETE FROM gateways WHERE id = ?').run(lg.id);
+    }
   }
-
-  // Attach any legacy unassigned nodes/rules to the local gateway
-  db.prepare('UPDATE nodes SET gateway_id = ? WHERE gateway_id IS NULL').run(localGw.id);
-  db.prepare('UPDATE rules SET gateway_id = ? WHERE gateway_id IS NULL').run(localGw.id);
   db.exec('CREATE INDEX IF NOT EXISTS idx_nodes_gateway_id ON nodes(gateway_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_rules_gateway_id ON rules(gateway_id)');
 }

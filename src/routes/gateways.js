@@ -203,13 +203,10 @@ router.delete('/:id', (req, res) => {
   const db = getDb();
   const existing = db.prepare('SELECT * FROM gateways WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: '转发机不存在' });
-  if (existing.is_local) return res.status(400).json({ error: '无法删除 Master 本机默认网关' });
 
   agentHub.disconnectGateway(id, 'Gateway deleted');
-  const localGw = db.prepare('SELECT id FROM gateways WHERE is_local = 1 LIMIT 1').get();
-  const fallbackGwId = localGw ? localGw.id : null;
   db.prepare('DELETE FROM rules WHERE gateway_id = ?').run(id);
-  db.prepare('UPDATE nodes SET gateway_id = ? WHERE gateway_id = ?').run(fallbackGwId, id);
+  db.prepare('DELETE FROM nodes WHERE gateway_id = ?').run(id);
   db.prepare('DELETE FROM gateways WHERE id = ?').run(id);
 
   logAudit('gateway.delete', {
