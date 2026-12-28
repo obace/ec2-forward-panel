@@ -176,6 +176,39 @@
     if (pct >= 65) return 'progress-bar warn';
     return defaultCls ? `progress-bar ${defaultCls}` : 'progress-bar';
   }
+  function ringTone(pct, defaultCls = '') {
+    if (pct >= 85) return 'danger';
+    if (pct >= 65) return 'warn';
+    return defaultCls;
+  }
+  function setRing(ringId, pctId, pct, defaultCls = '') {
+    const ring = $(ringId);
+    const label = $(pctId);
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (ring) {
+      const C = 213.63;
+      ring.style.strokeDashoffset = String(C - (C * clamped) / 100);
+      const tone = ringTone(clamped, defaultCls);
+      ring.setAttribute('class', tone ? `ring-fill ${tone}` : 'ring-fill');
+    }
+    if (label) label.textContent = `${Math.round(clamped)}%`;
+  }
+  function renderMiniGauge(label, pct, sub, title, defaultCls = '') {
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    const tone = ringTone(clamped, defaultCls);
+    return `
+      <div class="probe-gauge">
+        <div class="probe-ring-row">
+          <div class="mini-donut ${tone}" style="--pct:${clamped}"></div>
+          <div class="probe-ring-meta">
+            <strong>${clamped}%</strong>
+            <span>${label}</span>
+          </div>
+        </div>
+        <div class="probe-gauge-sub" title="${esc(title)}">${sub}</div>
+      </div>
+    `;
+  }
 
   function toast(message, type = 'info', duration = 3000) {
     const el = document.createElement('div');
@@ -301,13 +334,20 @@
   }
 
   // Theme
+  function applyThemeMeta(theme) {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f1f5f9' : '#06090f');
+  }
   function initTheme() {
-    document.documentElement.setAttribute('data-theme', localStorage.getItem('ec2panel_theme') || 'dark');
+    const theme = localStorage.getItem('ec2panel_theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    applyThemeMeta(theme);
   }
   function toggleTheme() {
     const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('ec2panel_theme', next);
+    applyThemeMeta(next);
   }
 
   // Auth Views
@@ -362,6 +402,9 @@
     if (!TAB_META[tab]) return;
     state.activeTab = tab;
     document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
+    document.querySelectorAll('.mbn-item[data-mbn-tab]').forEach((el) => el.classList.toggle('active', el.dataset.mbnTab === tab));
+    const moreBtn = $('mbn-more-btn');
+    if (moreBtn) moreBtn.classList.toggle('active', ['credentials', 'scripts', 'logs', 'settings'].includes(tab));
     document.querySelectorAll('.tab-pane').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
     $('page-title').textContent = TAB_META[tab][0];
     $('page-subtitle').textContent = TAB_META[tab][1];
@@ -605,7 +648,7 @@
       }
 
       // Relay card
-      const gDot = gwOnline ? '#10b981' : '#ef4444';
+      const gDot = gwOnline ? '#10b981' : '#f43f5e';
       const gIp = gw.publicHost || gw.localIp || (gwOnline ? 'WSS 已连接' : '待接入');
       nodesSvg.push(`
         <g class="topo-node" data-action="gw-view-nodes" data-id="${gw.id}">
@@ -652,7 +695,7 @@
             `);
           }
 
-          const dotColor = isWin ? '#38bdf8' : (n.status === 'online' ? '#10b981' : (n.status === 'offline' ? '#ef4444' : '#f59e0b'));
+          const dotColor = isWin ? '#38bdf8' : (n.status === 'online' ? '#10b981' : (n.status === 'offline' ? '#f43f5e' : '#f59e0b'));
           const portLabel = isWin ? `RDP :${n.sshPort}` : `SSH :${n.sshPort}`;
           const clickAction = isWin ? 'node-add-rdp-or-copy' : 'node-ssh';
 
@@ -680,7 +723,7 @@
         ${edges.join('')}
         <g>
           <rect class="topo-box master" x="${masterX}" y="${masterCy - 34}" width="${masterW}" height="68" rx="10" />
-          <circle cx="${masterX + 16}" cy="${masterCy - 11}" r="3.5" fill="#3b82f6" />
+          <circle cx="${masterX + 16}" cy="${masterCy - 11}" r="3.5" fill="#38bdf8" />
           <text class="topo-name" x="${masterX + 26}" y="${masterCy - 7}">RelayGate</text>
           <text class="topo-meta" x="${masterX + 16}" y="${masterCy + 10}">${esc(truncate(masterLabel, 22))}</text>
           <text class="topo-meta" x="${masterX + 16}" y="${masterCy + 24}">Master Control Plane</text>
@@ -697,17 +740,20 @@
     if (state.host) {
       const h = state.host;
       $('gateway-hostname').textContent = h.hostname || '-';
-      $('gw-cpu').textContent = `${h.cpuPercent}% (${h.cpus} vCPU)`;
+      $('gw-cpu').textContent = `${h.cpus} vCPU · ${h.cpuPercent}%`;
       $('gw-cpu-bar').style.width = `${Math.min(100, h.cpuPercent)}%`;
       $('gw-cpu-bar').className = meterClass(h.cpuPercent, 'accent');
+      setRing('gw-cpu-ring', 'gw-cpu-pct', h.cpuPercent, 'accent');
 
-      $('gw-mem').textContent = `${formatBytes(h.mem.used)} / ${formatBytes(h.mem.total)} (${h.mem.percent}%)`;
+      $('gw-mem').textContent = `${formatBytes(h.mem.used)} / ${formatBytes(h.mem.total)}`;
       $('gw-mem-bar').style.width = `${Math.min(100, h.mem.percent)}%`;
       $('gw-mem-bar').className = meterClass(h.mem.percent);
+      setRing('gw-mem-ring', 'gw-mem-pct', h.mem.percent);
 
-      $('gw-disk').textContent = `${formatBytes(h.disk.used)} / ${formatBytes(h.disk.total)} (${h.disk.percent}%)`;
+      $('gw-disk').textContent = `${formatBytes(h.disk.used)} / ${formatBytes(h.disk.total)}`;
       $('gw-disk-bar').style.width = `${Math.min(100, h.disk.percent)}%`;
       $('gw-disk-bar').className = meterClass(h.disk.percent);
+      setRing('gw-disk-ring', 'gw-disk-pct', h.disk.percent);
 
       $('gw-load').textContent = (h.loadAvg || []).join(' / ');
       $('gw-uptime').textContent = formatUptime(h.uptimeSec);
@@ -722,6 +768,8 @@
     $('kpi-gw-online').textContent = gwOnline;
     $('kpi-gw-total').textContent = `/ ${gwTotal}`;
     $('kpi-nodes-foot').textContent = `目标主机 ${state.nodes.length} 台`;
+    const gwBar = $('kpi-gw-bar');
+    if (gwBar) gwBar.style.width = gwTotal > 0 ? `${Math.round((gwOnline / gwTotal) * 100)}%` : '0%';
 
     const hDot = $('health-dot');
     const hText = $('health-text');
@@ -745,6 +793,8 @@
     const fs = state.forwardSummary;
     $('kpi-rules-active').textContent = fs.activeRules;
     $('kpi-rules-total').textContent = `/ ${fs.totalRules}`;
+    const rulesBar = $('kpi-rules-bar');
+    if (rulesBar) rulesBar.style.width = fs.totalRules > 0 ? `${Math.round((fs.activeRules / fs.totalRules) * 100)}%` : '0%';
     const footParts = [];
     if (quotaCnt > 0) footParts.push(`${quotaCnt} 条超额暂停`);
     if (fs.errorRules > 0) footParts.push(`${fs.errorRules} 条异常或离线`);
@@ -906,21 +956,9 @@
 
       const gaugesHtml = m ? `
         <div class="probe-gauges">
-          <div class="probe-gauge">
-            <div class="probe-gauge-top"><span>CPU</span><strong>${m.cpuPercent}%</strong></div>
-            <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
-            <div class="probe-gauge-sub" title="系统负载 1/5/15m">负载 ${(m.loadAvg || []).join(' / ') || '-'}</div>
-          </div>
-          <div class="probe-gauge">
-            <div class="probe-gauge-top"><span>内存</span><strong>${m.mem.percent}%</strong></div>
-            <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
-            <div class="probe-gauge-sub" title="${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}${swapNote}">${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}</div>
-          </div>
-          <div class="probe-gauge">
-            <div class="probe-gauge-top"><span>磁盘</span><strong>${m.disk.percent}%</strong></div>
-            <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
-            <div class="probe-gauge-sub" title="${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}">${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}</div>
-          </div>
+          ${renderMiniGauge('CPU', m.cpuPercent, `负载 ${(m.loadAvg || []).join(' / ') || '-'}`, '系统负载 1/5/15m', 'accent')}
+          ${renderMiniGauge('内存', m.mem.percent, `${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}`, `${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}${swapNote}`)}
+          ${renderMiniGauge('磁盘', m.disk.percent, `${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}`, `${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}`)}
         </div>
       ` : '<div class="entity-note"><span>等待 Agent 建立反向连接上报系统指标...</span></div>';
 
@@ -1070,21 +1108,9 @@
 
     const gaugesHtml = m ? `
       <div class="probe-gauges">
-        <div class="probe-gauge">
-          <div class="probe-gauge-top"><span>CPU</span><strong>${m.cpuPercent}%</strong></div>
-          <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
-          <div class="probe-gauge-sub" title="负载 1/5/15m">负载 ${(m.loadAvg || []).join(' / ') || '-'}</div>
-        </div>
-        <div class="probe-gauge">
-          <div class="probe-gauge-top"><span>内存</span><strong>${m.mem.percent}%</strong></div>
-          <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
-          <div class="probe-gauge-sub" title="${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}">${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}</div>
-        </div>
-        <div class="probe-gauge">
-          <div class="probe-gauge-top"><span>磁盘</span><strong>${m.disk.percent}%</strong></div>
-          <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
-          <div class="probe-gauge-sub" title="${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}">${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}</div>
-        </div>
+        ${renderMiniGauge('CPU', m.cpuPercent, `负载 ${(m.loadAvg || []).join(' / ') || '-'}`, '负载 1/5/15m', 'accent')}
+        ${renderMiniGauge('内存', m.mem.percent, `${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}`, `${formatBytes(m.mem.used)} / ${formatBytes(m.mem.total)}`)}
+        ${renderMiniGauge('磁盘', m.disk.percent, `${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}`, `${formatBytes(m.disk.used)} / ${formatBytes(m.disk.total)}`)}
       </div>
     ` : '<div class="entity-note"><span>尚未采集探针数据，点击右上角刷新按钮检测</span></div>';
 
@@ -1789,7 +1815,9 @@
     $('ssh-title').textContent = `${node.name} · ${node.username}@${node.host}:${node.sshPort}`;
     $('ssh-status-dot').className = 'status-dot warn';
     $('ssh-status-text').textContent = '连接中';
-    $('ssh-scripts-drawer').classList.toggle('collapsed', localStorage.getItem('ec2panel_ssh_drawer_collapsed') === '1');
+    const isMobile = window.innerWidth <= 720;
+    const savedCollapsed = localStorage.getItem('ec2panel_ssh_drawer_collapsed');
+    $('ssh-scripts-drawer').classList.toggle('collapsed', isMobile ? true : savedCollapsed === '1');
     renderDrawerScripts();
     openModal('ssh-modal');
 
@@ -1797,9 +1825,9 @@
     container.innerHTML = '';
     const term = new window.Terminal({
       cursorBlink: true,
-      fontSize: 13,
+      fontSize: isMobile ? 12 : 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: { background: '#09090b', foreground: '#fafafa', cursor: '#3b82f6', selectionBackground: 'rgba(59, 130, 246, 0.3)' },
+      theme: { background: '#06090f', foreground: '#f1f5f9', cursor: '#38bdf8', selectionBackground: 'rgba(56, 189, 248, 0.28)' },
     });
     const fitAddon = new window.FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -1959,17 +1987,32 @@
         errBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
-        btn.textContent = '登录';
+        btn.innerHTML = '<span>进入控制台</span><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
       }
     });
 
     $('logout-btn').addEventListener('click', async () => { try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {} state.user = null; showLogin(); });
     $('theme-toggle').addEventListener('click', toggleTheme);
+    const loginThemeBtn = $('login-theme-toggle');
+    if (loginThemeBtn) loginThemeBtn.addEventListener('click', toggleTheme);
+    document.querySelectorAll('[data-quick-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.quickAction;
+        if (act === 'add-gw') openGwModal();
+        else if (act === 'add-node') openNodeModal();
+        else if (act === 'batch-node') $('nodes-batch-add-btn').click();
+        else if (act === 'add-rule') openRuleModal();
+        else if (act === 'cmdk') openCmdk();
+      });
+    });
     document.querySelectorAll('.nav-item').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
     document.querySelectorAll('[data-goto-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab)));
     $('menu-toggle').addEventListener('click', () => { $('sidebar').classList.add('open'); $('sidebar-backdrop').classList.remove('hidden'); });
     $('sidebar-close').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
     $('sidebar-backdrop').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
+    document.querySelectorAll('.mbn-item[data-mbn-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.mbnTab)));
+    const mbnMore = $('mbn-more-btn');
+    if (mbnMore) mbnMore.addEventListener('click', () => { $('sidebar').classList.add('open'); $('sidebar-backdrop').classList.remove('hidden'); });
 
     // Contextual single topbar action
     $('topbar-primary-btn').addEventListener('click', () => {
