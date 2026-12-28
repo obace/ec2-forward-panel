@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=10" />
   <link rel="manifest" href="/site.webmanifest?v=10" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=11" />
+  <link rel="stylesheet" href="/styles.css?v=12" />
 </head>
 <body>
   <!-- Login View -->
@@ -956,15 +956,9 @@
       <form id="gw-form">
         <input id="gw-id" type="hidden" />
         <div class="modal-body">
-          <div class="form-row">
-            <div class="form-group flex-2">
-              <label>转发机名称 *</label>
-              <input id="gw-name" type="text" placeholder="如：东京转发机-1" required />
-            </div>
-            <div class="form-group flex-1">
-              <label>区域（可选）</label>
-              <input id="gw-region" type="text" placeholder="ap-northeast-1" />
-            </div>
+          <div class="form-group">
+            <label>转发机名称 *</label>
+            <input id="gw-name" type="text" placeholder="如：东京转发机-1" required />
           </div>
           <div class="form-group">
             <label>公网 IP / 域名（可选，Agent 上线后自动上报）</label>
@@ -1032,6 +1026,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

@@ -1122,7 +1122,6 @@
     $('gw-modal-title').textContent = gw ? '编辑转发机' : '添加公网转发机';
     $('gw-save-btn').textContent = gw ? '保存修改' : '保存并生成安装命令';
     $('gw-name').value = gw?.name || '';
-    $('gw-region').value = gw?.region || '';
     $('gw-public-host').value = gw?.publicHost || '';
     $('gw-notes').value = gw?.notes || '';
     openModal('gw-modal');
@@ -1721,7 +1720,6 @@
       const id = $('gw-id').value;
       const payload = {
         name: $('gw-name').value.trim(),
-        region: $('gw-region').value.trim(),
         publicHost: $('gw-public-host').value.trim(),
         notes: $('gw-notes').value.trim(),
       };
