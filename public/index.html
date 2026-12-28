@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=13" />
   <link rel="manifest" href="/site.webmanifest?v=13" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=13" />
+  <link rel="stylesheet" href="/styles.css?v=14" />
 </head>
 <body>
   <!-- Login -->
@@ -176,7 +176,7 @@
             <div class="metric-cell">
               <div class="metric-label">累计流量</div>
               <div class="metric-val tabular" id="kpi-total-traffic">0 B</div>
-              <div class="metric-sub tabular">入站 <span id="kpi-bytes-in">0 B</span> · 出站 <span id="kpi-bytes-out">0 B</span></div>
+              <div class="metric-sub tabular" id="kpi-speed-line">入站 <span id="kpi-bytes-in">0 B</span> · 出站 <span id="kpi-bytes-out">0 B</span></div>
             </div>
           </div>
 
@@ -276,10 +276,11 @@
             </div>
             <div class="toolbar-right">
               <button id="nodes-check-all" class="btn btn-secondary btn-sm">检测状态</button>
+              <button id="nodes-batch-add-btn" class="btn btn-secondary btn-sm">批量添加</button>
               <button id="nodes-add-btn" class="btn btn-primary btn-sm">+ 添加主机</button>
             </div>
           </div>
-          <div id="nodes-grid" class="cards-grid"></div>
+          <div id="nodes-grid" class="nodes-grouped-wrap"></div>
         </section>
 
         <!-- Forwarding Rules -->
@@ -437,6 +438,11 @@
                     <label>自动分配结束端口</label>
                     <input id="set-port-end" type="number" min="1025" max="65535" />
                   </div>
+                </div>
+                <div class="form-group">
+                  <label>主机自动巡检间隔（分钟，0 为关闭）</label>
+                  <input id="set-monitor-interval" type="number" min="0" max="60" placeholder="5" />
+                  <small class="form-hint">后台定时刷新在线 Linux 主机的 CPU / 内存 / 磁盘指标</small>
                 </div>
                 <div class="form-actions-inline">
                   <button type="submit" class="btn btn-primary btn-sm">保存配置</button>
@@ -658,6 +664,7 @@
               <label>监听端口 *</label>
               <div class="input-with-btn">
                 <input id="rule-listen-port" type="number" min="1" max="65535" placeholder="10080" required />
+                <button type="button" id="same-port-btn" class="btn btn-secondary btn-sm" title="监听端口与目标端口相同">同目标</button>
                 <button type="button" id="suggest-port-btn" class="btn btn-secondary btn-sm">自动</button>
               </div>
             </div>
@@ -706,6 +713,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" id="scan-rescan-btn" class="btn btn-secondary">重新扫描</button>
+        <button type="button" id="scan-batch-forward-btn" class="btn btn-accent hidden">批量同端口转发</button>
         <div class="spacer"></div>
         <button type="button" class="btn btn-primary" data-close-modal="scan-modal">关闭</button>
       </div>
@@ -931,6 +939,52 @@
     </div>
   </div>
 
+  <!-- Batch Add Hosts Modal -->
+  <div id="batch-node-modal" class="modal-backdrop hidden">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h3>批量添加目标主机</h3>
+        <button class="icon-btn" data-close-modal="batch-node-modal">✕</button>
+      </div>
+      <form id="batch-node-form">
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label>所属中继节点 *</label>
+              <select id="batch-gw-id" required></select>
+            </div>
+            <div class="form-group">
+              <label>协议类型</label>
+              <select id="batch-node-type">
+                <option value="linux">Linux · SSH (22)</option>
+                <option value="windows">Windows · RDP (3389)</option>
+              </select>
+            </div>
+          </div>
+          <div id="batch-cred-wrap" class="form-group">
+            <label>凭据模板（将应用于本批全部 Linux 主机）</label>
+            <select id="batch-cred-id">
+              <option value="">-- 请先在凭据管理添加凭据 --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <div class="label-row">
+              <label>主机列表（每行一台）*</label>
+              <span id="batch-parse-count" class="muted-inline tabular">已识别 0 台</span>
+            </div>
+            <textarea id="batch-hosts-text" rows="7" placeholder="支持以下任意格式（每行一条）：&#10;大阪EC2-1 172.31.43.255&#10;大阪EC2-2,172.31.37.58&#10;172.31.39.28" required></textarea>
+            <small class="form-hint">仅填 IP 时将自动按「中继名-序号」命名</small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div class="spacer"></div>
+          <button type="button" class="btn btn-ghost" data-close-modal="batch-node-modal">取消</button>
+          <button type="submit" id="batch-node-save-btn" class="btn btn-primary">批量添加</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Confirm Modal -->
   <div id="confirm-modal" class="modal-backdrop hidden">
     <div class="modal modal-sm">
@@ -953,6 +1007,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=14"></script>
 </body>
 </html>

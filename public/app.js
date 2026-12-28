@@ -16,13 +16,16 @@
     credentials: [],
     scripts: [],
     exposedPorts: { tcp: [], udp: [], byGateway: [] },
-    forwardSummary: { totalRules: 0, activeRules: 0, errorRules: 0, activeConnections: 0, totalBytesIn: 0, totalBytesOut: 0, totalConnections: 0 },
+    forwardSummary: { totalRules: 0, activeRules: 0, errorRules: 0, activeConnections: 0, totalBytesIn: 0, totalBytesOut: 0, totalSpeedIn: 0, totalSpeedOut: 0, totalConnections: 0 },
     liveWs: null,
     sshWs: null,
     term: null,
     fitAddon: null,
     sshNodeId: null,
     scanNodeId: null,
+    scanPortsCache: [],
+    collapsedNodeGroups: new Set(JSON.parse(localStorage.getItem('rg_collapsed_node_gws') || '[]')),
+    collapsedRuleGroups: new Set(JSON.parse(localStorage.getItem('rg_collapsed_rule_gws') || '[]')),
     nodeType: 'linux',
     nodeTypeFilter: '',
     nodeAuthType: 'password',
@@ -55,6 +58,7 @@
     'gateway.reset_token': '轮换 Token',
     'gateway.online': '中继上线',
     'node.create': '添加主机',
+    'node.batch_create': '批量添加主机',
     'node.update': '更新主机',
     'node.delete': '删除主机',
     'node.scan_ports': '扫描端口',
@@ -132,6 +136,31 @@
     return `${m}m`;
   }
 
+  function formatSpeed(bps) {
+    const n = Number(bps || 0);
+    if (n <= 0) return '0 B/s';
+    return `${formatBytes(n)}/s`;
+  }
+
+  function saveCollapsedGroups() {
+    localStorage.setItem('rg_collapsed_node_gws', JSON.stringify(Array.from(state.collapsedNodeGroups)));
+    localStorage.setItem('rg_collapsed_rule_gws', JSON.stringify(Array.from(state.collapsedRuleGroups)));
+  }
+
+  function parseBatchHostsText(text) {
+    const out = [];
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const parts = line.split(/[\s,，\t]+/).filter(Boolean);
+      if (parts.length === 1) {
+        out.push({ name: '', host: parts[0] });
+      } else {
+        out.push({ name: parts[0], host: parts[1] });
+      }
+    }
+    return out;
+  }
   function formatTime(ts) {
     if (!ts) return '-';
     const d = new Date(Number(ts));
@@ -440,6 +469,7 @@
     $('set-public-host').value = state.settings.public_host || '';
     $('set-port-start').value = state.settings.port_range_start || '10000';
     $('set-port-end').value = state.settings.port_range_end || '60000';
+    $('set-monitor-interval').value = state.settings.monitor_interval_min ?? '5';
   }
 
   async function loadSessions() {
@@ -692,8 +722,13 @@
     $('kpi-active-conns').textContent = fs.activeConnections;
     $('kpi-total-conns').textContent = fs.totalConnections;
     $('kpi-total-traffic').textContent = formatBytes(fs.totalBytesIn + fs.totalBytesOut);
-    $('kpi-bytes-in').textContent = formatBytes(fs.totalBytesIn);
-    $('kpi-bytes-out').textContent = formatBytes(fs.totalBytesOut);
+    const hasSpeed = (fs.totalSpeedIn || 0) > 0 || (fs.totalSpeedOut || 0) > 0;
+    const speedLine = $('kpi-speed-line');
+    if (speedLine) {
+      speedLine.innerHTML = hasSpeed
+        ? `<span class="speed-line">↓ ${formatSpeed(fs.totalSpeedIn)} · ↑ ${formatSpeed(fs.totalSpeedOut)}</span>`
+        : `入站 ${formatBytes(fs.totalBytesIn)} · 出站 ${formatBytes(fs.totalBytesOut)}`;
+    }
   }
 
   function renderSgPorts() {
@@ -732,7 +767,7 @@
       el.innerHTML = '<option value="">全部中继节点</option>' + optsHtml;
       el.value = prev;
     }
-    for (const selId of ['node-gateway-id', 'rule-gateway-id']) {
+    for (const selId of ['node-gateway-id', 'rule-gateway-id', 'batch-gw-id']) {
       const el = $(selId);
       if (!el) continue;
       const prev = el.value;
@@ -797,6 +832,7 @@
           ${metricsHtml}
           <div class="entity-meta tabular">
             主机 ${g.nodeCount} · 规则 ${g.activeRuleCount}/${g.ruleCount} · 连接 ${g.activeConnections} · ↓ ${formatBytes(g.bytesIn)} ↑ ${formatBytes(g.bytesOut)}
+            ${(g.speedIn > 0 || g.speedOut > 0) ? `<div class="speed-line">实时 ↓ ${formatSpeed(g.speedIn)} · ↑ ${formatSpeed(g.speedOut)}</div>` : ''}
           </div>
           <div class="entity-foot">
             <button class="btn btn-secondary btn-xs" data-action="gw-add-node" data-id="${g.id}">+ 添加主机</button>
@@ -826,6 +862,98 @@
     ruleNodeSel.value = prevRule;
   }
 
+  function renderNodeCardHtml(n) {
+    const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+    const gwHost = gatewayPublicHost(n.gatewayId);
+
+    if (isWin) {
+      const rdpRule = state.rules.find((r) => (r.nodeId === n.id || (Number(r.gatewayId) === Number(n.gatewayId) && r.targetHost === n.host)) && Number(r.targetPort) === Number(n.sshPort || 3389));
+      return `
+        <div class="entity-card">
+          <div class="entity-head">
+            <div class="entity-head-left">
+              <div class="proto-icon windows">${ICONS.windows}</div>
+              <div>
+                <div class="entity-title-row">
+                  <span class="entity-name">${esc(n.name)}</span>
+                  <span class="badge badge-rdp">RDP :${n.sshPort}</span>
+                </div>
+                <div class="entity-sub">${esc(n.host)}</div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="icon-btn" title="编辑" data-action="node-edit" data-id="${n.id}">${ICONS.edit}</button>
+              <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
+            </div>
+          </div>
+          <div class="entity-note">
+            <span>${rdpRule ? `转发入口 <code class="mono">${esc(gwHost)}:${rdpRule.listenPort}</code>` : '未创建 RDP 转发'}</span>
+            <span class="muted-inline">${n.ruleCount} 条规则</span>
+          </div>
+          <div class="entity-foot">
+            <button class="btn btn-accent btn-xs" data-action="node-quick-rdp" data-id="${n.id}">${rdpRule ? '复制 RDP' : '创建 RDP 转发'}</button>
+            <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const statusDot = n.status === 'online' ? 'online' : (n.status === 'offline' ? 'offline' : 'warn');
+    const m = n.metrics;
+    const metricsHtml = m ? `
+      <div class="entity-metrics">
+        <div class="em-item">
+          <span>CPU</span>
+          <strong>${m.cpuPercent}%</strong>
+          <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
+        </div>
+        <div class="em-item">
+          <span>内存</span>
+          <strong>${m.mem.percent}%</strong>
+          <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
+        </div>
+        <div class="em-item">
+          <span>磁盘</span>
+          <strong>${m.disk.percent}%</strong>
+          <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="entity-card">
+        <div class="entity-head">
+          <div class="entity-head-left">
+            <div class="proto-icon linux">${ICONS.linux}</div>
+            <div>
+              <div class="entity-title-row">
+                <span class="entity-name">${esc(n.name)}</span>
+                <span class="badge badge-ssh">SSH :${n.sshPort}</span>
+                <span class="status-dot ${statusDot}" title="${n.status === 'online' ? '在线' : (n.status === 'offline' ? '离线' : '未检测')}"></span>
+              </div>
+              <div class="entity-sub">${esc(n.username)}@${esc(n.host)}</div>
+            </div>
+          </div>
+          <div class="row-actions">
+            <button class="icon-btn" title="检测状态" data-action="node-check" data-id="${n.id}">${ICONS.restart}</button>
+            <button class="icon-btn" title="编辑" data-action="node-edit" data-id="${n.id}">${ICONS.edit}</button>
+            <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
+          </div>
+        </div>
+        ${n.lastError && n.status === 'offline' ? `<div class="entity-error">${esc(n.lastError)}</div>` : ''}
+        ${metricsHtml}
+        <div class="entity-foot">
+          <button class="btn btn-primary btn-xs" data-action="node-ssh" data-id="${n.id}">终端</button>
+          <button class="btn btn-secondary btn-xs" data-action="node-scan" data-id="${n.id}">扫描端口</button>
+          <button class="btn btn-ghost btn-xs" data-action="node-quick-ssh" data-id="${n.id}">转发 SSH</button>
+          <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
+          <span class="spacer"></span>
+          <span class="muted-inline tabular">${n.ruleCount} 规则</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderNodes() {
     const q = $('nodes-search').value.trim().toLowerCase();
     const gwFilter = $('nodes-filter-gw')?.value || '';
@@ -839,100 +967,39 @@
       return `${n.name} ${n.host} ${n.gatewayName || ''} ${n.tags} ${n.notes} ${n.username}`.toLowerCase().includes(q);
     });
 
-    const grid = $('nodes-grid');
+    const wrap = $('nodes-grid');
     if (!list.length) {
-      grid.innerHTML = '<div class="panel-card empty-state" style="grid-column:1/-1">暂无匹配的目标主机。</div>';
+      wrap.innerHTML = '<div class="panel-card empty-state">暂无匹配的目标主机。</div>';
       return;
     }
 
-    grid.innerHTML = list.map((n) => {
-      const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
-      const gwHost = gatewayPublicHost(n.gatewayId);
-
-      if (isWin) {
-        const rdpRule = state.rules.find((r) => (r.nodeId === n.id || (Number(r.gatewayId) === Number(n.gatewayId) && r.targetHost === n.host)) && Number(r.targetPort) === Number(n.sshPort || 3389));
-        return `
-          <div class="entity-card">
-            <div class="entity-head">
-              <div class="entity-head-left">
-                <div class="proto-icon windows">${ICONS.windows}</div>
-                <div>
-                  <div class="entity-title-row">
-                    <span class="entity-name">${esc(n.name)}</span>
-                    <span class="badge badge-rdp">RDP :${n.sshPort}</span>
-                  </div>
-                  <div class="entity-sub">${esc(n.host)}${n.gatewayName ? ` · ${esc(n.gatewayName)}` : ''}</div>
-                </div>
-              </div>
-              <div class="row-actions">
-                <button class="icon-btn" title="编辑" data-action="node-edit" data-id="${n.id}">${ICONS.edit}</button>
-                <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
-              </div>
-            </div>
-            <div class="entity-note">
-              <span>${rdpRule ? `转发入口 <code class="mono">${esc(gwHost)}:${rdpRule.listenPort}</code>` : '未创建 RDP 转发'}</span>
-              <span class="muted-inline">${n.ruleCount} 条规则</span>
-            </div>
-            <div class="entity-foot">
-              <button class="btn btn-accent btn-xs" data-action="node-quick-rdp" data-id="${n.id}">${rdpRule ? '复制 RDP' : '创建 RDP 转发'}</button>
-              <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
-            </div>
-          </div>
-        `;
+    // Group by relay node
+    const groups = new Map();
+    for (const n of list) {
+      const gid = Number(n.gatewayId || 0);
+      if (!groups.has(gid)) {
+        const gw = state.gateways.find((g) => g.id === gid);
+        groups.set(gid, { id: gid, name: gw?.name || n.gatewayName || '未分组', online: gw ? gw.status === 'online' : false, publicHost: gw?.publicHost || '', items: [] });
       }
+      groups.get(gid).items.push(n);
+    }
 
-      const statusDot = n.status === 'online' ? 'online' : (n.status === 'offline' ? 'offline' : 'warn');
-      const m = n.metrics;
-      const metricsHtml = m ? `
-        <div class="entity-metrics">
-          <div class="em-item">
-            <span>CPU</span>
-            <strong>${m.cpuPercent}%</strong>
-            <div class="progress"><div class="${meterClass(m.cpuPercent, 'accent')}" style="width:${Math.min(100, m.cpuPercent)}%"></div></div>
-          </div>
-          <div class="em-item">
-            <span>内存</span>
-            <strong>${m.mem.percent}%</strong>
-            <div class="progress"><div class="${meterClass(m.mem.percent)}" style="width:${Math.min(100, m.mem.percent)}%"></div></div>
-          </div>
-          <div class="em-item">
-            <span>磁盘</span>
-            <strong>${m.disk.percent}%</strong>
-            <div class="progress"><div class="${meterClass(m.disk.percent)}" style="width:${Math.min(100, m.disk.percent)}%"></div></div>
-          </div>
-        </div>
-      ` : '';
-
+    wrap.innerHTML = Array.from(groups.values()).map((grp) => {
+      const collapsed = state.collapsedNodeGroups.has(grp.id);
+      const onlineCount = grp.items.filter((x) => x.status === 'online' || x.nodeType === 'windows' || Number(x.sshPort) === 3389).length;
       return `
-        <div class="entity-card">
-          <div class="entity-head">
-            <div class="entity-head-left">
-              <div class="proto-icon linux">${ICONS.linux}</div>
-              <div>
-                <div class="entity-title-row">
-                  <span class="entity-name">${esc(n.name)}</span>
-                  <span class="badge badge-ssh">SSH :${n.sshPort}</span>
-                  <span class="status-dot ${statusDot}" title="${n.status === 'online' ? '在线' : (n.status === 'offline' ? '离线' : '未检测')}"></span>
-                </div>
-                <div class="entity-sub">${esc(n.username)}@${esc(n.host)}${n.gatewayName ? ` · ${esc(n.gatewayName)}` : ''}</div>
-              </div>
+        <div class="group-block ${collapsed ? 'collapsed' : ''}">
+          <div class="group-header" data-action="toggle-node-group" data-id="${grp.id}">
+            <div class="group-header-left">
+              <span class="group-chevron">▼</span>
+              <span class="status-dot ${grp.online ? 'online' : 'offline'}"></span>
+              <span class="group-title">${esc(grp.name)}</span>
+              ${grp.publicHost ? `<span class="mono muted-inline">${esc(grp.publicHost)}</span>` : ''}
+              <span class="group-meta tabular">${onlineCount}/${grp.items.length} 台</span>
             </div>
-            <div class="row-actions">
-              <button class="icon-btn" title="检测状态" data-action="node-check" data-id="${n.id}">${ICONS.restart}</button>
-              <button class="icon-btn" title="编辑" data-action="node-edit" data-id="${n.id}">${ICONS.edit}</button>
-              <button class="icon-btn danger" title="删除" data-action="node-delete" data-id="${n.id}">${ICONS.trash}</button>
-            </div>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="gw-add-node" data-id="${grp.id}">+ 添加主机</button>
           </div>
-          ${n.lastError && n.status === 'offline' ? `<div class="entity-error">${esc(n.lastError)}</div>` : ''}
-          ${metricsHtml}
-          <div class="entity-foot">
-            <button class="btn btn-primary btn-xs" data-action="node-ssh" data-id="${n.id}">终端</button>
-            <button class="btn btn-secondary btn-xs" data-action="node-scan" data-id="${n.id}">扫描端口</button>
-            <button class="btn btn-ghost btn-xs" data-action="node-quick-ssh" data-id="${n.id}">转发 SSH</button>
-            <button class="btn btn-ghost btn-xs" data-action="node-add-rule" data-id="${n.id}">+ 规则</button>
-            <span class="spacer"></span>
-            <span class="muted-inline tabular">${n.ruleCount} 规则</span>
-          </div>
+          <div class="cards-grid">${grp.items.map(renderNodeCardHtml).join('')}</div>
         </div>
       `;
     }).join('');
@@ -964,57 +1031,96 @@
       return;
     }
 
-    tbody.innerHTML = list.map((r) => {
-      const pubHost = r.gatewayPublicHost || gatewayPublicHost(r.gatewayId);
-      const statusBadge = r.status === 'running'
-        ? '<span class="badge badge-online"><i class="legend-dot online"></i>运行中</span>'
-        : r.status === 'error'
-          ? '<span class="badge badge-offline"><i class="legend-dot offline"></i>异常</span>'
-          : r.status === 'offline'
-            ? '<span class="badge badge-warn">中继离线</span>'
-            : '<span class="badge">已停用</span>';
+    // Group rules by relay node with collapsible header rows
+    const groups = new Map();
+    for (const r of list) {
+      const gid = Number(r.gatewayId || 0);
+      if (!groups.has(gid)) {
+        const gw = state.gateways.find((g) => g.id === gid);
+        groups.set(gid, { id: gid, name: gw?.name || r.gatewayName || '未分组', online: gw ? gw.status === 'online' : false, publicHost: gw?.publicHost || '', items: [] });
+      }
+      groups.get(gid).items.push(r);
+    }
 
-      return `
-        <tr>
-          <td>
-            <strong>${esc(r.name)}</strong>
-            <div class="rule-sub">${esc(r.gatewayName || '-')}${r.nodeName ? ` · ${esc(r.nodeName)}` : ''}</div>
-          </td>
-          <td><span class="badge">${r.protocol === 'both' ? 'TCP+UDP' : r.protocol.toUpperCase()}</span></td>
-          <td>
-            <div class="route-inline">
-              <span class="route-src">${esc(pubHost)}:${r.listenPort}</span>
-              <span class="route-arrow">→</span>
-              <span class="route-dst">${esc(r.targetHost)}:${r.targetPort}</span>
-            </div>
-          </td>
-          <td>
-            ${statusBadge}
-            <div class="rule-sub tabular">${r.activeConnections} 活跃 · ${r.totalConnections} 累计</div>
-            ${r.lastError ? `<div class="rule-err-inline" title="${esc(r.lastError)}">${esc(r.lastError)}</div>` : ''}
-          </td>
-          <td class="mono tabular traffic-cell">
-            ↓ ${formatBytes(r.bytesIn)}<br/>↑ ${formatBytes(r.bytesOut)}
-          </td>
-          <td>
-            <label class="switch">
-              <input type="checkbox" data-action="rule-toggle" data-id="${r.id}" ${r.enabled ? 'checked' : ''} />
-              <span class="slider"></span>
-            </label>
-          </td>
-          <td class="text-right">
-            <div class="row-actions">
-              <button class="icon-btn" title="复制连接地址" data-action="rule-copy" data-id="${r.id}">${ICONS.copy}</button>
-              <button class="icon-btn" title="探测目标连通性" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
-              <button class="icon-btn" title="重置流量计数" data-action="rule-reset" data-id="${r.id}">${ICONS.reset}</button>
-              <button class="icon-btn" title="重载规则" data-action="rule-restart" data-id="${r.id}">${ICONS.restart}</button>
-              <button class="icon-btn" title="编辑" data-action="rule-edit" data-id="${r.id}">${ICONS.edit}</button>
-              <button class="icon-btn danger" title="删除" data-action="rule-delete" data-id="${r.id}">${ICONS.trash}</button>
+    const rowsHtml = [];
+    for (const grp of groups.values()) {
+      const collapsed = state.collapsedRuleGroups.has(grp.id);
+      const runCnt = grp.items.filter((x) => x.status === 'running').length;
+      const spdIn = grp.items.reduce((a, x) => a + Number(x.speedIn || 0), 0);
+      const spdOut = grp.items.reduce((a, x) => a + Number(x.speedOut || 0), 0);
+      rowsHtml.push(`
+        <tr class="rule-group-row" data-action="toggle-rule-group" data-id="${grp.id}">
+          <td colspan="7">
+            <div class="rule-group-inner">
+              <div class="group-header-left">
+                <span class="group-chevron">${collapsed ? '▸' : '▼'}</span>
+                <span class="status-dot ${grp.online ? 'online' : 'offline'}"></span>
+                <span class="group-title">${esc(grp.name)}</span>
+                ${grp.publicHost ? `<span class="mono muted-inline">${esc(grp.publicHost)}</span>` : ''}
+              </div>
+              <div class="group-meta tabular">
+                ${runCnt}/${grp.items.length} 运行
+                ${(spdIn > 0 || spdOut > 0) ? ` · <span style="color:var(--accent)">↓ ${formatSpeed(spdIn)} ↑ ${formatSpeed(spdOut)}</span>` : ''}
+              </div>
             </div>
           </td>
         </tr>
-      `;
-    }).join('');
+      `);
+      if (collapsed) continue;
+      for (const r of grp.items) {
+        const pubHost = r.gatewayPublicHost || gatewayPublicHost(r.gatewayId);
+        const statusBadge = r.status === 'running'
+          ? '<span class="badge badge-online"><i class="legend-dot online"></i>运行中</span>'
+          : r.status === 'error'
+            ? '<span class="badge badge-offline"><i class="legend-dot offline"></i>异常</span>'
+            : r.status === 'offline'
+              ? '<span class="badge badge-warn">中继离线</span>'
+              : '<span class="badge">已停用</span>';
+        const hasSpd = (r.speedIn || 0) > 0 || (r.speedOut || 0) > 0;
+        rowsHtml.push(`
+          <tr>
+            <td>
+              <strong>${esc(r.name)}</strong>
+              ${r.nodeName ? `<div class="rule-sub">${esc(r.nodeName)}</div>` : ''}
+            </td>
+            <td><span class="badge">${r.protocol === 'both' ? 'TCP+UDP' : r.protocol.toUpperCase()}</span></td>
+            <td>
+              <div class="route-inline">
+                <span class="route-src">${esc(pubHost)}:${r.listenPort}</span>
+                <span class="route-arrow">→</span>
+                <span class="route-dst">${esc(r.targetHost)}:${r.targetPort}</span>
+              </div>
+            </td>
+            <td>
+              ${statusBadge}
+              <div class="rule-sub tabular">${r.activeConnections} 活跃 · ${r.totalConnections} 累计</div>
+              ${r.lastError ? `<div class="rule-err-inline" title="${esc(r.lastError)}">${esc(r.lastError)}</div>` : ''}
+            </td>
+            <td class="mono tabular traffic-cell">
+              ↓ ${formatBytes(r.bytesIn)}<br/>↑ ${formatBytes(r.bytesOut)}
+              ${hasSpd ? `<div class="speed-line">↓${formatSpeed(r.speedIn)} ↑${formatSpeed(r.speedOut)}</div>` : ''}
+            </td>
+            <td>
+              <label class="switch">
+                <input type="checkbox" data-action="rule-toggle" data-id="${r.id}" ${r.enabled ? 'checked' : ''} />
+                <span class="slider"></span>
+              </label>
+            </td>
+            <td class="text-right">
+              <div class="row-actions">
+                <button class="icon-btn" title="复制连接地址" data-action="rule-copy" data-id="${r.id}">${ICONS.copy}</button>
+                <button class="icon-btn" title="探测目标连通性" data-action="rule-probe" data-id="${r.id}">${ICONS.probe}</button>
+                <button class="icon-btn" title="重置流量计数" data-action="rule-reset" data-id="${r.id}">${ICONS.reset}</button>
+                <button class="icon-btn" title="重载规则" data-action="rule-restart" data-id="${r.id}">${ICONS.restart}</button>
+                <button class="icon-btn" title="编辑" data-action="rule-edit" data-id="${r.id}">${ICONS.edit}</button>
+                <button class="icon-btn danger" title="删除" data-action="rule-delete" data-id="${r.id}">${ICONS.trash}</button>
+              </div>
+            </td>
+          </tr>
+        `);
+      }
+    }
+    tbody.innerHTML = rowsHtml.join('');
   }
 
   // Gateway Modals
@@ -1038,11 +1144,18 @@
   // Node Modal
   function renderNodeCredentialOptions() {
     const sel = $('node-credential-id');
-    if (!sel) return;
-    const prev = sel.value;
-    sel.innerHTML = '<option value="">手动输入 SSH 凭据</option>' +
-      state.credentials.map((c) => `<option value="${c.id}">${esc(c.name)} · ${esc(c.username)} (${c.authType === 'key' ? '私钥' : '密码'})${c.isDefault ? ' [默认]' : ''}</option>`).join('');
-    if (prev && state.credentials.some((c) => String(c.id) === prev)) sel.value = prev;
+    if (sel) {
+      const prev = sel.value;
+      sel.innerHTML = '<option value="">手动输入 SSH 凭据</option>' +
+        state.credentials.map((c) => `<option value="${c.id}">${esc(c.name)} · ${esc(c.username)} (${c.authType === 'key' ? '私钥' : '密码'})${c.isDefault ? ' [默认]' : ''}</option>`).join('');
+      if (prev && state.credentials.some((c) => String(c.id) === prev)) sel.value = prev;
+    }
+    const bsel = $('batch-cred-id');
+    if (bsel) {
+      bsel.innerHTML = state.credentials.length
+        ? state.credentials.map((c) => `<option value="${c.id}" ${c.isDefault ? 'selected' : ''}>${esc(c.name)} · ${esc(c.username)} (${c.authType === 'key' ? '私钥' : '密码'})${c.isDefault ? ' [默认]' : ''}</option>`).join('')
+        : '<option value="">请先在凭据管理添加凭据</option>';
+    }
   }
 
   function applyNodeCredentialUi() {
@@ -1369,27 +1482,33 @@
     try {
       const data = await api(`/api/nodes/${node.id}/scan-ports`, { method: 'POST' });
       const ports = data.ports || [];
+      state.scanPortsCache = ports;
       if (!ports.length) {
+        $('scan-batch-forward-btn').classList.add('hidden');
         $('scan-modal-body').innerHTML = '<div class="empty-state">未检测到监听端口</div>';
         return;
       }
+      const unforwarded = ports.filter((p) => !(p.forwardedRules || []).length && !p.localOnly && p.port !== 22);
+      $('scan-batch-forward-btn').classList.toggle('hidden', unforwarded.length === 0);
       $('scan-modal-body').innerHTML = `
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>协议</th><th>端口</th><th>服务 / 进程</th><th>监听地址</th><th>状态</th><th class="text-right">操作</th></tr></thead>
+            <thead><tr><th style="width:36px;"></th><th>协议</th><th>端口</th><th>服务 / 进程</th><th>监听地址</th><th>状态</th><th class="text-right">操作</th></tr></thead>
             <tbody>
-              ${ports.map((p) => {
+              ${ports.map((p, idx) => {
                 const fwd = p.forwardedRules || [];
                 const fwdHtml = fwd.length ? fwd.map((f) => `<span class="badge badge-online">:${f.listenPort}</span>`).join(' ') : '<span class="muted-text">未转发</span>';
                 const localWarn = p.localOnly ? ' <span class="badge badge-warn">loopback</span>' : '';
+                const canBatch = fwd.length === 0 && !p.localOnly && p.port !== 22;
                 return `
                   <tr>
+                    <td><input type="checkbox" class="scan-port-cb" data-idx="${idx}" ${canBatch ? 'checked' : ''} ${fwd.length ? 'disabled' : ''} /></td>
                     <td><span class="badge">${p.proto.toUpperCase()}</span></td>
                     <td class="mono tabular"><strong>${p.port}</strong></td>
                     <td>${esc(p.service || '-')} ${p.process ? `<span class="muted-inline">(${esc(p.process)})</span>` : ''}</td>
                     <td class="mono">${esc(p.bind)}${localWarn}</td>
                     <td>${fwdHtml}</td>
-                    <td class="text-right"><button class="btn btn-xs btn-secondary" data-action="scan-forward" data-node-id="${node.id}" data-proto="${p.proto}" data-port="${p.port}" data-service="${esc(p.service || p.process || '')}">转发</button></td>
+                    <td class="text-right"><button class="btn btn-xs btn-secondary" data-action="scan-forward" data-node-id="${node.id}" data-proto="${p.proto}" data-port="${p.port}" data-service="${esc(p.service || p.process || '')}">同端口转发</button></td>
                   </tr>
                 `;
               }).join('')}
@@ -1398,6 +1517,7 @@
         </div>
       `;
     } catch (err) {
+      $('scan-batch-forward-btn').classList.add('hidden');
       $('scan-modal-body').innerHTML = `<div class="entity-error">${esc(err.message)}</div>`;
     }
   }
@@ -1470,7 +1590,7 @@
     $('rules-tbody').addEventListener('pointerdown', () => { state.pointerDownInRules = true; });
     window.addEventListener('pointerup', () => { state.pointerDownInRules = false; });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') ['node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
+      if (e.key === 'Escape') ['node-modal', 'batch-node-modal', 'rule-modal', 'scan-modal', 'cred-modal', 'script-modal', 'gw-modal', 'agent-cmd-modal', 'confirm-modal'].forEach(closeModal);
     });
 
     $('login-form').addEventListener('submit', async (e) => {
@@ -1512,6 +1632,48 @@
 
     $('gws-add-btn').addEventListener('click', () => openGwModal());
     $('nodes-add-btn').addEventListener('click', () => openNodeModal());
+    $('nodes-batch-add-btn').addEventListener('click', () => {
+      if (!state.gateways.length) {
+        toast('请先接入至少一台转发机', 'warning');
+        switchTab('gateways');
+        openGwModal();
+        return;
+      }
+      renderGatewaySelectOptions();
+      renderNodeCredentialOptions();
+      $('batch-node-form').reset();
+      $('batch-gw-id').value = String(Number($('nodes-filter-gw')?.value) || defaultGatewayId());
+      $('batch-cred-wrap').classList.remove('hidden');
+      $('batch-parse-count').textContent = '已识别 0 台';
+      openModal('batch-node-modal');
+    });
+    $('batch-node-type').addEventListener('change', (e) => {
+      $('batch-cred-wrap').classList.toggle('hidden', e.target.value === 'windows');
+    });
+    $('batch-hosts-text').addEventListener('input', (e) => {
+      const cnt = parseBatchHostsText(e.target.value).length;
+      $('batch-parse-count').textContent = `已识别 ${cnt} 台`;
+    });
+    $('batch-node-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const entries = parseBatchHostsText($('batch-hosts-text').value);
+      if (!entries.length) return toast('请至少填写一行主机地址', 'warning');
+      const nodeType = $('batch-node-type').value;
+      const credId = nodeType === 'linux' && $('batch-cred-id').value ? Number($('batch-cred-id').value) : null;
+      if (nodeType === 'linux' && !credId) return toast('请先选择或创建一个 SSH 凭据模板', 'warning');
+      const btn = $('batch-node-save-btn');
+      btn.disabled = true;
+      btn.textContent = '添加中...';
+      try {
+        const res = await api('/api/nodes/batch', {
+          method: 'POST',
+          body: { gatewayId: Number($('batch-gw-id').value), nodeType, credentialId: credId, entries },
+        });
+        toast(`已批量添加 ${res.created} 台主机${res.failed?.length ? `（跳过 ${res.failed.length} 条无效行）` : ''}`, 'success');
+        closeModal('batch-node-modal');
+        await Promise.all([loadNodes(), loadCredentials(), loadGateways()]);
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; btn.textContent = '批量添加'; }
+    });
     $('rules-add-btn').addEventListener('click', () => openRuleModal());
     $('creds-add-btn').addEventListener('click', () => openCredModal());
     $('scripts-add-btn').addEventListener('click', () => openScriptModal());
@@ -1713,6 +1875,12 @@
       $(id).addEventListener('input', updateRulePreview);
       $(id).addEventListener('change', updateRulePreview);
     });
+    $('same-port-btn').addEventListener('click', () => {
+      const tp = $('rule-target-port').value;
+      if (!tp) return toast('请先填写目标端口', 'warning');
+      $('rule-listen-port').value = tp;
+      updateRulePreview();
+    });
     $('suggest-port-btn').addEventListener('click', () => suggestFreePort());
 
     $('rule-form').addEventListener('submit', async (e) => {
@@ -1737,6 +1905,41 @@
     });
 
     $('scan-rescan-btn').addEventListener('click', () => { if (state.scanNodeId) openScanModal(state.scanNodeId); });
+    $('scan-batch-forward-btn').addEventListener('click', async () => {
+      const node = state.nodes.find((n) => n.id === Number(state.scanNodeId));
+      if (!node) return;
+      const cbs = Array.from(document.querySelectorAll('.scan-port-cb:checked:not(:disabled)'));
+      if (!cbs.length) return toast('请先勾选要转发的端口', 'warning');
+      let okCount = 0;
+      const errs = [];
+      for (const cb of cbs) {
+        const p = state.scanPortsCache[Number(cb.dataset.idx)];
+        if (!p) continue;
+        try {
+          await api('/api/rules', {
+            method: 'POST',
+            body: {
+              gatewayId: node.gatewayId,
+              nodeId: node.id,
+              name: `${node.name}-${p.service || p.port}`,
+              protocol: p.proto,
+              listenHost: '0.0.0.0',
+              listenPort: p.port,
+              targetHost: node.host,
+              targetPort: p.port,
+              enabled: true,
+            },
+          });
+          okCount += 1;
+        } catch (err) {
+          errs.push(`:${p.port} ${err.message}`);
+        }
+      }
+      if (okCount > 0) toast(`已批量创建 ${okCount} 条同端口转发规则`, 'success');
+      if (errs.length) toast(`部分失败：${errs.join('；')}`, 'warning', 5000);
+      closeModal('scan-modal');
+      await Promise.all([loadRules(), loadNodes(), loadGateways()]);
+    });
     $('ssh-scripts-toggle').addEventListener('click', () => {
       const collapsed = $('ssh-scripts-drawer').classList.toggle('collapsed');
       localStorage.setItem('ec2panel_ssh_drawer_collapsed', collapsed ? '1' : '0');
@@ -1758,7 +1961,7 @@
     $('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/system/settings', { method: 'PUT', body: { panel_name: $('set-panel-name').value.trim(), public_host: $('set-public-host').value.trim(), port_range_start: $('set-port-start').value, port_range_end: $('set-port-end').value } });
+        await api('/api/system/settings', { method: 'PUT', body: { panel_name: $('set-panel-name').value.trim(), public_host: $('set-public-host').value.trim(), port_range_start: $('set-port-start').value, port_range_end: $('set-port-end').value, monitor_interval_min: $('set-monitor-interval').value } });
         toast('配置已保存', 'success');
         await loadOverview();
         renderTopology();
@@ -1792,7 +1995,17 @@
       const id = Number(btn.dataset.id);
 
       try {
-        if (action === 'gw-edit') {
+        if (action === 'toggle-node-group') {
+          if (state.collapsedNodeGroups.has(id)) state.collapsedNodeGroups.delete(id);
+          else state.collapsedNodeGroups.add(id);
+          saveCollapsedGroups();
+          renderNodes();
+        } else if (action === 'toggle-rule-group') {
+          if (state.collapsedRuleGroups.has(id)) state.collapsedRuleGroups.delete(id);
+          else state.collapsedRuleGroups.add(id);
+          saveCollapsedGroups();
+          renderRules();
+        } else if (action === 'gw-edit') {
           const gw = state.gateways.find((g) => g.id === id);
           if (gw) openGwModal(gw);
         } else if (action === 'gw-delete') {
@@ -1874,7 +2087,7 @@
           const node = state.nodes.find((n) => n.id === nodeId);
           const port = Number(btn.dataset.port);
           closeModal('scan-modal');
-          openRuleModal(null, { gatewayId: node?.gatewayId, nodeId, targetHost: node?.host || '', targetPort: port, protocol: btn.dataset.proto, name: `${node?.name || 'node'}-${btn.dataset.service || port}`, preferredBase: port < 10000 ? 10000 + port : null });
+          openRuleModal(null, { gatewayId: node?.gatewayId, nodeId, targetHost: node?.host || '', listenPort: port, targetPort: port, protocol: btn.dataset.proto, name: `${node?.name || 'node'}-${btn.dataset.service || port}` });
         } else if (action === 'rule-copy') {
           const rule = state.rules.find((r) => r.id === id);
           if (!rule) return;

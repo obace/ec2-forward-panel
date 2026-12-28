@@ -5,6 +5,7 @@ const { getDb, getAllSettings, setSetting, logAudit } = require('../services/db'
 const { getClientIp, requireAuth } = require('../services/auth');
 const { getHostMetrics, detectPublicIp } = require('../services/hostInfo');
 const agentHub = require('../services/agentHub');
+const monitor = require('../services/monitor');
 const { listSerializedGateways, resolveMasterUrl } = require('./gateways');
 const { PORT } = require('../config');
 
@@ -60,8 +61,15 @@ router.get('/settings', (req, res) => {
 });
 
 router.put('/settings', (req, res) => {
-  const allowed = ['panel_name', 'public_host', 'port_range_start', 'port_range_end'];
+  const allowed = ['panel_name', 'public_host', 'port_range_start', 'port_range_end', 'monitor_interval_min'];
   const updates = req.body || {};
+
+  if (updates.monitor_interval_min !== undefined) {
+    const m = Number(updates.monitor_interval_min);
+    if (!Number.isFinite(m) || m < 0 || m > 60) {
+      return res.status(400).json({ error: '自动巡检间隔需为 0-60 分钟（0 表示关闭）' });
+    }
+  }
 
   if (updates.port_range_start !== undefined || updates.port_range_end !== undefined) {
     const start = Number(updates.port_range_start ?? getAllSettings().port_range_start);
@@ -75,6 +83,9 @@ router.put('/settings', (req, res) => {
     if (updates[key] !== undefined) {
       setSetting(key, String(updates[key]).trim());
     }
+  }
+  if (updates.monitor_interval_min !== undefined) {
+    monitor.restartScheduler();
   }
 
   logAudit('system.settings_updated', {

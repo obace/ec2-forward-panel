@@ -288,6 +288,28 @@ async function run() {
   assert.equal(qrdp.json.rule.protocol, 'both');
   console.log('   OK: Windows RDP node, quick-rdp & cross-gateway port isolation');
 
+  // 9b. Batch host creation & monitor interval setting
+  const batchRes = await api('/api/nodes/batch', {
+    method: 'POST',
+    body: {
+      gatewayId: gwId,
+      nodeType: 'windows',
+      entries: [
+        { name: 'batch-win-1', host: '127.0.0.2' },
+        { name: '', host: '127.0.0.3' },
+        { name: 'bad host', host: 'invalid host/name' },
+      ],
+    },
+  });
+  assert.equal(batchRes.status, 201);
+  assert.equal(batchRes.json.created, 2);
+  assert.equal(batchRes.json.failed.length, 1);
+
+  const monSet = await api('/api/system/settings', { method: 'PUT', body: { monitor_interval_min: '10' } });
+  assert.equal(monSet.status, 200);
+  assert.equal(monSet.json.settings.monitor_interval_min, '10');
+  console.log('   OK: batch host creation & monitor interval setting');
+
   // 10. Scripts CRUD
   const initScripts = await api('/api/scripts');
   assert.ok(initScripts.json.scripts.length >= 10);

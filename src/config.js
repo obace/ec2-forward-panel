@@ -19,10 +19,10 @@ module.exports = {
   HOST: process.env.HOST || '0.0.0.0',
   PORT: Number(process.env.PORT || 8899),
   PUBLIC_URL: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
-  AGENT_VERSION: '2.0.0',
+  AGENT_VERSION: '2.1.0',
   SESSION_COOKIE: 'ec2panel_sid',
   SESSION_TTL_MS: Number(process.env.SESSION_TTL_HOURS || 168) * 3600 * 1000, // default 7 days
-  UDP_SESSION_TIMEOUT_MS: Number(process.env.UDP_TIMEOUT_SEC || 60) * 1000,
+  UDP_SESSION_TIMEOUT_MS: Number(process.env.UDP_TIMEOUT_SEC || 120) * 1000,
   TRAFFIC_FLUSH_INTERVAL_MS: 15000,
   TRUST_PROXY: process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true',
 };

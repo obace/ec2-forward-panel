@@ -11,8 +11,15 @@ function formatListenError(err, port, proto) {
   return err.message || String(err);
 }
 
+const UDP_SOCKET_BUF_BYTES = Number(process.env.UDP_BUFFER_BYTES || 4 * 1024 * 1024);
+
+function tuneUdpSocketBuffers(sock) {
+  try { sock.setRecvBufferSize(UDP_SOCKET_BUF_BYTES); } catch (_) {}
+  try { sock.setSendBufferSize(UDP_SOCKET_BUF_BYTES); } catch (_) {}
+}
+
 class ForwardCore {
-  constructor({ udpSessionTimeoutMs = 60000 } = {}) {
+  constructor({ udpSessionTimeoutMs = 120000 } = {}) {
     this.udpSessionTimeoutMs = udpSessionTimeoutMs;
     /** @type {Map<number, any>} ruleId -> runtime */
     this.runtimes = new Map();
@@ -237,6 +244,7 @@ class ForwardCore {
         let session = rt.udpSessions.get(key);
         if (!session) {
           const upstream = dgram.createSocket(isTargetV6 ? 'udp6' : 'udp4');
+          upstream.on('listening', () => tuneUdpSocketBuffers(upstream));
           session = {
             upstream,
             clientAddress: rinfo.address,
@@ -268,6 +276,7 @@ class ForwardCore {
       });
 
       server.bind(Number(listenPort), listenHost || '0.0.0.0', () => {
+        tuneUdpSocketBuffers(server);
         server.removeListener('error', onInitError);
         server.on('error', (err) => {
           rt.lastError = formatListenError(err, listenPort, 'udp');

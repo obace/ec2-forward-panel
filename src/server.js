@@ -11,6 +11,7 @@ const { initDb, getDb, logAudit } = require('./services/db');
 const { getSessionFromRequest, getClientIp } = require('./services/auth');
 const forwarder = require('./services/forwarder');
 const agentHub = require('./services/agentHub');
+const monitor = require('./services/monitor');
 const { getHostMetrics } = require('./services/hostInfo');
 const { attachWebSSH } = require('./services/ssh');
 
@@ -268,6 +269,7 @@ sshWss.on('connection', (ws, req, session, nodeId, cols, rows) => {
 
 forwarder.startEngine();
 agentHub.start();
+monitor.restartScheduler();
 
 server.listen(PORT, HOST, () => {
   console.log(`RelayGate 总控面板 (Master) 已启动: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
@@ -285,6 +287,7 @@ async function shutdown(signal) {
   for (const ws of sshWss.clients) {
     try { ws.close(); } catch (_) {}
   }
+  monitor.stopScheduler();
   agentHub.stop();
   await forwarder.stopEngine();
   server.close(() => process.exit(0));

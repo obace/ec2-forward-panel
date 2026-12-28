@@ -232,6 +232,101 @@ router.post('/test-draft', async (req, res) => {
   }
 });
 
+router.post('/batch', async (req, res) => {
+  const db = getDb();
+  const gatewayId = req.body?.gatewayId ? Number(req.body.gatewayId) : getDefaultGatewayId();
+  if (!gatewayId) return res.status(400).json({ error: '请先在「中继节点」页面接入至少一台转发机' });
+  const gw = db.prepare('SELECT id, name FROM gateways WHERE id = ?').get(gatewayId);
+  if (!gw) return res.status(400).json({ error: '所选中继节点不存在' });
+
+  const nodeType = req.body?.nodeType === 'windows' ? 'windows' : 'linux';
+  const sshPort = Number(req.body?.sshPort || (nodeType === 'windows' ? 3389 : 22));
+  const rawEntries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  if (!rawEntries.length) return res.status(400).json({ error: '请至少填写一行主机信息' });
+  if (rawEntries.length > 50) return res.status(400).json({ error: '单次最多批量添加 50 台主机' });
+
+  const credentialId = nodeType === 'linux' && req.body?.credentialId ? Number(req.body.credentialId) : null;
+  let cred = null;
+  if (credentialId) {
+    cred = resolveCredentialRow(credentialId);
+    if (!cred) return res.status(400).json({ error: '所选凭据模板不存在' });
+  }
+
+  let username = String(req.body?.username || (nodeType === 'windows' ? 'Administrator' : (cred ? cred.username : 'root'))).trim();
+  let authType = nodeType === 'windows' ? 'password' : String(req.body?.authType || (cred ? cred.auth_type : 'password')).toLowerCase();
+  let passwordEnc = '';
+  let privateKeyEnc = '';
+  let passphraseEnc = '';
+
+  if (nodeType === 'linux') {
+    if (cred) {
+      username = cred.username;
+      authType = cred.auth_type;
+      passwordEnc = cred.password_enc;
+      privateKeyEnc = cred.private_key_enc;
+      passphraseEnc = cred.passphrase_enc;
+    } else if (authType === 'password') {
+      if (!req.body?.password) return res.status(400).json({ error: '请选择默认凭据模板或填写 SSH 密码' });
+      passwordEnc = encryptSecret(req.body.password);
+    } else {
+      if (!req.body?.privateKey) return res.status(400).json({ error: '请选择默认凭据模板或提供 SSH 私钥' });
+      privateKeyEnc = encryptSecret(req.body.privateKey);
+      passphraseEnc = req.body?.passphrase ? encryptSecret(req.body.passphrase) : '';
+    }
+  }
+
+  const now = Date.now();
+  const createdIds = [];
+  const failed = [];
+  const insertStmt = db.prepare(
+    `INSERT INTO nodes (name, host, ssh_port, username, auth_type, password_enc, private_key_enc, passphrase_enc, credential_id, gateway_id, node_type, tags, notes, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)`
+  );
+
+  for (let i = 0; i < rawEntries.length; i++) {
+    const item = rawEntries[i] || {};
+    const host = String(item.host || '').trim();
+    const name = String(item.name || `${gw.name}-${i + 1}`).trim();
+    if (!host || /[\s\/\\]/.test(host)) {
+      failed.push({ line: i + 1, host, error: '地址格式无效' });
+      continue;
+    }
+    const info = insertStmt.run(
+      name, host, sshPort, username, authType,
+      passwordEnc, privateKeyEnc, passphraseEnc,
+      credentialId, gatewayId, nodeType,
+      nodeType === 'windows' ? 'rdp' : 'unknown',
+      now, now
+    );
+    createdIds.push(Number(info.lastInsertRowid));
+  }
+
+  if (nodeType === 'linux' && req.body?.autoCheck !== false && createdIds.length > 0) {
+    const placeholders = createdIds.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT * FROM nodes WHERE id IN (${placeholders})`).all(...createdIds);
+    await Promise.all(rows.map((r) => refreshNodeStatus(r)));
+  }
+
+  logAudit('node.batch_create', {
+    target: `${gw.name}`,
+    detail: `批量添加 ${createdIds.length} 台 (${nodeType === 'windows' ? 'RDP' : 'SSH'})${failed.length ? `，失败 ${failed.length} 条` : ''}`,
+    ip: getClientIp(req),
+    username: req.user.username,
+  });
+
+  const credMap = getCredentialMap();
+  const gwMap = getGatewayMap();
+  const createdRows = createdIds.length
+    ? db.prepare(`SELECT * FROM nodes WHERE id IN (${createdIds.map(() => '?').join(',')})`).all(...createdIds)
+    : [];
+
+  res.status(201).json({
+    created: createdIds.length,
+    failed,
+    nodes: createdRows.map((n) => serializeNode(n, new Map(), credMap, gwMap)),
+  });
+});
+
 router.post('/', async (req, res) => {
   const parsed = validateNodeInput(req.body, false);
   if (parsed.error) return res.status(400).json({ error: parsed.error });

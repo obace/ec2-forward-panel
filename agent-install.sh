@@ -124,7 +124,16 @@ cd "${INSTALL_DIR}"
 "${NPM_BIN}" install --omit=dev --no-audit --no-fund --silent ws ssh2 >/dev/null 2>&1
 ok "依赖安装完成"
 
-step 4 "写入配置并启动 systemd 守护进程..."
+step 4 "写入配置、调优 UDP 缓冲并启动 systemd 守护进程..."
+# Non-destructive kernel UDP buffer tuning for high-throughput QUIC/Hysteria/game relays
+cat > /etc/sysctl.d/99-relaygate-udp.conf <<EOF
+net.core.rmem_max = 8388608
+net.core.wmem_max = 8388608
+net.core.rmem_default = 2097152
+net.core.wmem_default = 2097152
+EOF
+sysctl -p /etc/sysctl.d/99-relaygate-udp.conf >/dev/null 2>&1 || true
+
 cat > "${INSTALL_DIR}/.env" <<EOF
 MASTER_URL=${MASTER_URL}
 AGENT_TOKEN=${AGENT_TOKEN}

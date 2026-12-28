@@ -50,6 +50,8 @@ function serializeRule(row, nodeMap = new Map(), gwMap = new Map()) {
     activeConnections: stats.active_connections,
     bytesIn: stats.bytes_in,
     bytesOut: stats.bytes_out,
+    speedIn: Number(stats.speed_in || 0),
+    speedOut: Number(stats.speed_out || 0),
     totalConnections: stats.total_connections,
     lastError: stats.last_error,
     startedAt: stats.started_at,

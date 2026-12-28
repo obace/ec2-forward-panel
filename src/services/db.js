@@ -273,6 +273,7 @@ function ensureDefaultSettings() {
     public_host: '',
     port_range_start: '10000',
     port_range_end: '60000',
+    monitor_interval_min: '5',
   };
   const stmt = db.prepare(
     'INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)'

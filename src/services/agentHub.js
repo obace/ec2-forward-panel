@@ -204,12 +204,29 @@ class AgentHub {
 
   _updateRuleStatsMap(entry, rulesStats) {
     if (!Array.isArray(rulesStats)) return;
+    const now = Date.now();
     for (const s of rulesStats) {
-      entry.ruleStats.set(Number(s.id), {
+      const ruleId = Number(s.id);
+      const prev = entry.ruleStats.get(ruleId);
+      const bytesIn = Number(s.bytesIn || 0);
+      const bytesOut = Number(s.bytesOut || 0);
+      let speedIn = 0;
+      let speedOut = 0;
+      if (prev && prev.sampled_at && now > prev.sampled_at) {
+        const dt = (now - prev.sampled_at) / 1000;
+        if (dt >= 0.4 && bytesIn >= prev.bytes_in && bytesOut >= prev.bytes_out) {
+          speedIn = Math.round((bytesIn - prev.bytes_in) / dt);
+          speedOut = Math.round((bytesOut - prev.bytes_out) / dt);
+        }
+      }
+      entry.ruleStats.set(ruleId, {
         status: s.status || 'stopped',
         active_connections: Number(s.activeConnections || 0),
-        bytes_in: Number(s.bytesIn || 0),
-        bytes_out: Number(s.bytesOut || 0),
+        bytes_in: bytesIn,
+        bytes_out: bytesOut,
+        speed_in: speedIn,
+        speed_out: speedOut,
+        sampled_at: now,
         total_connections: Number(s.totalConnections || 0),
         last_error: String(s.lastError || ''),
         started_at: Number(s.startedAt || 0),
@@ -268,6 +285,8 @@ class AgentHub {
         active_connections: 0,
         bytes_in: Number(rule.bytes_in || 0),
         bytes_out: Number(rule.bytes_out || 0),
+        speed_in: 0,
+        speed_out: 0,
         total_connections: Number(rule.total_connections || 0),
         last_error: rule.enabled ? '转发机 Agent 离线' : '',
         started_at: 0,
@@ -400,6 +419,8 @@ class AgentHub {
     let activeConnections = 0;
     let totalBytesIn = 0;
     let totalBytesOut = 0;
+    let totalSpeedIn = 0;
+    let totalSpeedOut = 0;
     let totalConnections = 0;
     for (const r of rules) {
       const s = this.getRuleStats(r);
@@ -408,6 +429,8 @@ class AgentHub {
       activeConnections += s.active_connections;
       totalBytesIn += s.bytes_in;
       totalBytesOut += s.bytes_out;
+      totalSpeedIn += Number(s.speed_in || 0);
+      totalSpeedOut += Number(s.speed_out || 0);
       totalConnections += s.total_connections;
     }
     return {
@@ -417,6 +440,8 @@ class AgentHub {
       activeConnections,
       totalBytesIn,
       totalBytesOut,
+      totalSpeedIn,
+      totalSpeedOut,
       totalConnections,
     };
   }

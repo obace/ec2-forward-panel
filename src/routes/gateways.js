@@ -25,7 +25,7 @@ function buildInstallCommand(masterUrl, rawToken) {
 function serializeGateway(row, statsMap = new Map(), nodeCountMap = new Map(), portsMap = new Map(), localHostMetrics = null, localPublicIp = '') {
   const online = agentHub.isGatewayOnline(row);
   const metrics = row.is_local ? localHostMetrics : agentHub.getGatewayLiveMetrics(row);
-  const st = statsMap.get(row.id) || { activeRules: 0, totalRules: 0, errorRules: 0, activeConnections: 0, bytesIn: 0, bytesOut: 0 };
+  const st = statsMap.get(row.id) || { activeRules: 0, totalRules: 0, errorRules: 0, activeConnections: 0, bytesIn: 0, bytesOut: 0, speedIn: 0, speedOut: 0 };
   const ports = portsMap.get(row.id) || { tcp: [], udp: [] };
   return {
     id: row.id,
@@ -45,6 +45,8 @@ function serializeGateway(row, statsMap = new Map(), nodeCountMap = new Map(), p
     activeConnections: st.activeConnections,
     bytesIn: st.bytesIn,
     bytesOut: st.bytesOut,
+    speedIn: st.speedIn || 0,
+    speedOut: st.speedOut || 0,
     exposedPorts: ports,
     notes: row.notes || '',
     createdAt: row.created_at,
@@ -65,7 +67,7 @@ async function listSerializedGateways() {
   for (const r of rules) {
     const gwId = Number(r.gateway_id || 1);
     if (!statsMap.has(gwId)) {
-      statsMap.set(gwId, { activeRules: 0, totalRules: 0, errorRules: 0, activeConnections: 0, bytesIn: 0, bytesOut: 0 });
+      statsMap.set(gwId, { activeRules: 0, totalRules: 0, errorRules: 0, activeConnections: 0, bytesIn: 0, bytesOut: 0, speedIn: 0, speedOut: 0 });
     }
     if (!portsMap.has(gwId)) {
       portsMap.set(gwId, { tcp: new Set(), udp: new Set() });
@@ -78,6 +80,8 @@ async function listSerializedGateways() {
     st.activeConnections += rs.active_connections;
     st.bytesIn += rs.bytes_in;
     st.bytesOut += rs.bytes_out;
+    st.speedIn += Number(rs.speed_in || 0);
+    st.speedOut += Number(rs.speed_out || 0);
 
     if (r.enabled) {
       const p = String(r.protocol || 'tcp').toLowerCase();
