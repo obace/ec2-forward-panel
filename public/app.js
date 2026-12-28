@@ -383,7 +383,6 @@
     const panelName = state.settings.panel_name || 'RelayGate 流量转发面板';
     $('sidebar-panel-name').textContent = panelName;
     document.title = panelName;
-    $('topbar-public-ip').textContent = effectivePublicHost();
     $('nav-gateways-badge').textContent = state.gateways.length;
     renderGatewaySelectOptions();
     renderOverview();
@@ -1693,7 +1692,6 @@
     $('sidebar-close').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
     $('sidebar-backdrop').addEventListener('click', () => { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.add('hidden'); });
 
-    $('public-ip-pill').addEventListener('click', () => copyText(effectivePublicHost(), '总控公网地址已复制'));
     $('topbar-add-gw').addEventListener('click', () => openGwModal());
     $('gws-add-btn').addEventListener('click', () => openGwModal());
     $('topbar-add-node').addEventListener('click', () => openNodeModal());
