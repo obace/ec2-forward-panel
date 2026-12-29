@@ -236,6 +236,7 @@ function initDb() {
   ensureDefaultScripts();
   ensureAdminUser();
   pruneAuditLogs();
+  checkpointWal();
   return db;
 }
 
@@ -392,6 +393,12 @@ function pruneAuditLogs(maxRows = 5000) {
   } catch (_) {}
 }
 
+function checkpointWal() {
+  try {
+    getDb().exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch (_) {}
+}
+
 module.exports = {
   initDb,
   getDb,
@@ -400,4 +407,5 @@ module.exports = {
   setSetting,
   logAudit,
   pruneAuditLogs,
+  checkpointWal,
 };

@@ -1,16 +1,67 @@
 'use strict';
 
+const net = require('node:net');
 const { SESSION_COOKIE, SESSION_TTL_MS, TRUST_PROXY } = require('../config');
-const { getDb, pruneAuditLogs } = require('./db');
+const { getDb, pruneAuditLogs, checkpointWal } = require('./db');
 const { generateToken, hashToken } = require('./crypto');
 
 const MAX_RATE_LIMIT_ENTRIES = 10000;
 const loginAttempts = new Map(); // key -> { count, resetAt }
 
+// Official Cloudflare IPv4 edge CIDRs (used to prevent direct-to-origin CF-Connecting-IP spoofing)
+const CF_IPV4_CIDRS = [
+  ['173.245.48.0', 20],
+  ['103.21.244.0', 22],
+  ['103.22.200.0', 22],
+  ['103.31.4.0', 22],
+  ['141.101.64.0', 18],
+  ['108.162.192.0', 18],
+  ['190.93.240.0', 20],
+  ['188.114.96.0', 20],
+  ['197.234.240.0', 22],
+  ['198.41.128.0', 17],
+  ['162.158.0.0', 15],
+  ['104.16.0.0', 13],
+  ['104.24.0.0', 14],
+  ['172.64.0.0', 13],
+  ['131.0.72.0', 22],
+];
+const CF_IPV6_PREFIXES = ['2400:cb00:', '2606:4700:', '2803:f800:', '2405:b500:', '2405:8100:', '2a06:98c0:', '2c0f:f248:'];
+
+function ipv4ToInt(ip) {
+  const parts = String(ip).split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+}
+
+function isCloudflareEdgeIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^::ffff:/, '');
+  if (!ip) return false;
+  if (net.isIPv4(ip)) {
+    const n = ipv4ToInt(ip);
+    if (n === null) return false;
+    for (const [base, bits] of CF_IPV4_CIDRS) {
+      const b = ipv4ToInt(base);
+      const mask = bits === 0 ? 0 : ((~0 << (32 - bits)) >>> 0);
+      if ((n & mask) === (b & mask)) return true;
+    }
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    return CF_IPV6_PREFIXES.some((p) => ip.startsWith(p));
+  }
+  return false;
+}
+
 function getClientIp(req) {
   if (TRUST_PROXY) {
     const xff = req.headers['x-forwarded-for'];
-    if (xff) return String(xff).split(',')[0].trim();
+    const proxyPeer = xff ? String(xff).split(',')[0].trim() : (req.socket?.remoteAddress || '');
+    const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cfIp && net.isIP(cfIp) && (process.env.TRUST_CF_HEADER === '1' || isCloudflareEdgeIp(proxyPeer))) {
+      return cfIp;
+    }
+    if (proxyPeer) return proxyPeer;
   }
   return req.socket?.remoteAddress || '';
 }
@@ -159,6 +210,7 @@ function cleanupExpiredSessions() {
   } catch (_) {}
   cleanupLoginAttempts();
   pruneAuditLogs();
+  checkpointWal();
 }
 
 setInterval(cleanupExpiredSessions, 60 * 60 * 1000).unref();
