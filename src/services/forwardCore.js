@@ -219,7 +219,7 @@ class ForwardCore {
         upstreamSock.setKeepAlive(true, 30000);
         upstreamSock.setTimeout(15000);
 
-        const pair = { clientSock, upstreamSock, closed: false };
+        const pair = { clientSock, upstreamSock, closed: false, connected: false };
         rt.tcpSockets.add(pair);
 
         const cleanup = () => {
@@ -230,8 +230,23 @@ class ForwardCore {
           if (!upstreamSock.destroyed) upstreamSock.destroy();
         };
 
-        upstreamSock.on('connect', () => upstreamSock.setTimeout(0));
-        upstreamSock.on('timeout', () => cleanup());
+        upstreamSock.on('connect', () => {
+          pair.connected = true;
+          upstreamSock.setTimeout(0);
+          if (
+            rt.status === 'running' &&
+            rt.lastError &&
+            (rt.lastError.startsWith('目标连接失败') || rt.lastError.startsWith('已达最大并发'))
+          ) {
+            rt.lastError = '';
+          }
+        });
+        upstreamSock.on('timeout', () => {
+          if (!pair.connected) {
+            rt.lastError = `目标连接失败 (${targetHost}:${targetPort}): 连接超时`;
+          }
+          cleanup();
+        });
 
         clientSock.on('data', (chunk) => {
           rt.bytesIn += chunk.length;
@@ -260,7 +275,10 @@ class ForwardCore {
 
         clientSock.on('error', () => cleanup());
         upstreamSock.on('error', (err) => {
-          rt.lastError = `目标连接失败 (${targetHost}:${targetPort}): ${err.code || err.message}`;
+          // Only report connect failure before handshake completes; normal peer resets (e.g. RDP ECONNRESET on disconnect/NLA) are expected after connecting
+          if (!pair.connected) {
+            rt.lastError = `目标连接失败 (${targetHost}:${targetPort}): ${err.code || err.message}`;
+          }
           cleanup();
         });
         clientSock.on('close', () => cleanup());
@@ -343,6 +361,13 @@ class ForwardCore {
             if (rt.quotaExceeded) return;
             session.lastActive = Date.now();
             rt.bytesOut += resp.length;
+            if (
+              rt.status === 'running' &&
+              rt.lastError &&
+              (rt.lastError.startsWith('UDP 目标错误') || rt.lastError.startsWith('UDP 转发失败'))
+            ) {
+              rt.lastError = '';
+            }
             if (this._checkQuota(rt)) return;
             server.send(resp, session.clientPort, session.clientAddress, () => {});
           });

@@ -355,6 +355,14 @@
     $('login-error').classList.add('hidden');
   }
 
+  function getInitialTab() {
+    const hashTab = (window.location.hash || '').replace(/^#/, '').trim();
+    if (hashTab && TAB_META[hashTab]) return hashTab;
+    const saved = localStorage.getItem('ec2panel_active_tab') || '';
+    if (saved && TAB_META[saved]) return saved;
+    return 'overview';
+  }
+
   async function showApp(user, hasInitCredFile = false) {
     state.user = user;
     $('current-username').textContent = user.username;
@@ -363,8 +371,12 @@
     $('init-cred-banner').classList.toggle('hidden', !hasInitCredFile);
     $('login-view').classList.add('hidden');
     $('app-view').classList.remove('hidden');
-    updateTopbarButton();
+    const initialTab = getInitialTab();
+    switchTab(initialTab, { updateHistory: 'replace', skipFetch: true });
     await Promise.all([loadOverview(), loadGateways(), loadNodes(), loadRules(), loadCredentials(), loadScripts()]);
+    if (initialTab === 'logs') loadLogs();
+    if (initialTab === 'settings') { loadSettings(); loadSessions(); }
+    if (initialTab === 'nodes') renderNodes();
     renderTopology();
     connectLiveWs();
   }
@@ -393,9 +405,17 @@
     }
   }
 
-  function switchTab(tab) {
+  function switchTab(tab, opts = {}) {
     if (!TAB_META[tab]) return;
+    const { updateHistory = 'push', skipFetch = false } = opts;
     state.activeTab = tab;
+    localStorage.setItem('ec2panel_active_tab', tab);
+    const targetHash = `#${tab}`;
+    if (updateHistory === 'push' && window.location.hash !== targetHash) {
+      history.pushState(null, '', targetHash);
+    } else if (updateHistory === 'replace' && window.location.hash !== targetHash) {
+      history.replaceState(null, '', targetHash);
+    }
     document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
     document.querySelectorAll('.mbn-item[data-mbn-tab]').forEach((el) => el.classList.toggle('active', el.dataset.mbnTab === tab));
     const moreBtn = $('mbn-more-btn');
@@ -407,6 +427,7 @@
     $('sidebar').classList.remove('open');
     $('sidebar-backdrop').classList.add('hidden');
 
+    if (skipFetch) return;
     if (tab === 'logs') loadLogs();
     if (tab === 'gateways') loadGateways();
     if (tab === 'nodes') renderNodes();
@@ -1933,6 +1954,13 @@
   function bindEvents() {
     window.addEventListener('resize', () => {
       if (state.fitAddon && !$('ssh-modal').classList.contains('hidden')) try { state.fitAddon.fit(); } catch (_) {}
+    });
+    window.addEventListener('hashchange', () => {
+      if (!state.user) return;
+      const hashTab = (window.location.hash || '').replace(/^#/, '').trim();
+      if (hashTab && TAB_META[hashTab] && hashTab !== state.activeTab) {
+        switchTab(hashTab, { updateHistory: false });
+      }
     });
     $('rules-tbody').addEventListener('pointerdown', () => { state.pointerDownInRules = true; });
     window.addEventListener('pointerup', () => { state.pointerDownInRules = false; });
