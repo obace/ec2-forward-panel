@@ -731,6 +731,58 @@
       curY += blockH + gapH;
     }
 
+    const mobileBranches = gwSlots.map((slot) => {
+      const gw = slot.gw;
+      const gwOnline = gw.status === 'online';
+      const gIp = gw.publicHost || gw.localIp || (gwOnline ? 'WSS 已连接' : '待接入');
+      const hostsHtml = !slot.children.length
+        ? `<button type="button" class="tm-host tm-host-empty" data-action="gw-add-node" data-id="${gw.id}">+ 添加目标主机</button>`
+        : slot.children.map((n) => {
+            const isWin = n.nodeType === 'windows' || Number(n.sshPort) === 3389;
+            const nodeRules = state.rules.filter((r) => r.nodeId === n.id || (Number(r.gatewayId) === Number(gw.id) && r.targetHost === n.host));
+            const running = nodeRules.filter((r) => r.status === 'running');
+            const dotCls = isWin ? 'rdp' : (n.status === 'online' ? 'online' : (n.status === 'offline' ? 'offline' : 'warn'));
+            const portBadge = isWin
+              ? `<span class="badge badge-rdp">RDP :${n.sshPort}</span>`
+              : `<span class="badge badge-ssh">SSH :${n.sshPort}</span>`;
+            const clickAction = isWin ? 'node-add-rdp-or-copy' : 'node-ssh';
+            const pillHtml = running.length
+              ? `<div class="tm-host-pills">${running.slice(0, 3).map((r) => `<span class="tm-rule-pill">${r.listenPort}→${r.targetPort}</span>`).join('')}${running.length > 3 ? `<span class="tm-rule-pill">+${running.length - 3}</span>` : ''}</div>`
+              : '';
+            return `
+              <button type="button" class="tm-host ${running.length && gwOnline ? 'active' : ''}" data-action="${clickAction}" data-id="${n.id}">
+                <div class="tm-host-top">
+                  <span class="legend-dot ${dotCls}"></span>
+                  <span class="tm-host-name">${esc(n.name)}</span>
+                  ${portBadge}
+                </div>
+                <div class="tm-host-meta">
+                  <span class="mono">${esc(n.host)}</span>
+                  <span class="tabular">${nodeRules.length} 规则</span>
+                </div>
+                ${pillHtml}
+              </button>
+            `;
+          }).join('');
+      return `
+        <div class="tm-branch ${gwOnline ? (gw.activeRuleCount > 0 ? 'active' : '') : 'offline'}">
+          <button type="button" class="tm-relay" data-action="gw-view-nodes" data-id="${gw.id}">
+            <div class="tm-relay-left">
+              <span class="legend-dot ${gwOnline ? 'online' : 'offline'}"></span>
+              <div class="tm-relay-text">
+                <span class="tm-relay-name">${esc(gw.name)}</span>
+                <span class="tm-relay-ip mono">${esc(gIp)}</span>
+              </div>
+            </div>
+            <span class="tm-relay-count mono tabular">${gw.activeRuleCount}/${gw.ruleCount}</span>
+          </button>
+          <div class="tm-children ${gwOnline && gw.activeRuleCount > 0 ? 'active' : ''}">
+            ${hostsHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+
     box.innerHTML = `
       <svg class="topo-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="RelayGate 网络拓扑">
         <text class="topo-col-label" x="${masterX + masterW / 2}" y="14" text-anchor="middle">控制平面</text>
@@ -746,6 +798,21 @@
         </g>
         ${nodesSvg.join('')}
       </svg>
+      <div class="topo-mobile-tree" role="region" aria-label="RelayGate 移动端网络拓扑">
+        <div class="tm-master">
+          <div class="tm-master-left">
+            <span class="legend-dot accent"></span>
+            <div>
+              <div class="tm-master-name">RelayGate</div>
+              <div class="tm-master-sub mono">${esc(truncate(masterLabel, 28))}</div>
+            </div>
+          </div>
+          <span class="tm-master-chip mono tabular">${gws.length} 中继 · ${state.nodes.length} 主机</span>
+        </div>
+        <div class="tm-branches">
+          ${mobileBranches}
+        </div>
+      </div>
     `;
   }
 

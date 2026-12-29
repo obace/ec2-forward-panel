@@ -58,11 +58,13 @@
   <sub>目标主机 Telemetry Blade 刀片卡片：Linux SSH（环形仪表、RTT、系统流量与转发状态）与 Windows RDP 免凭据管理</sub>
 </p>
 
-### 移动端原生适配（`390×844` · 底部导航栏 & 规则卡片化）
+### 移动端原生适配（`390×844` · 竖向拓扑 & 底部导航栏 & 规则卡片化）
 <p align="center">
-  <img src="docs/screenshots/mobile-overview.png" alt="移动端总览" width="32%" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-rules.png" alt="移动端转发规则卡片" width="32%" />
+  <img src="docs/screenshots/mobile-overview.png" alt="移动端总览" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-topology.png" alt="移动端竖向层级拓扑" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-rules.png" alt="移动端转发规则卡片" width="30%" />
 </p>
 
 ---
