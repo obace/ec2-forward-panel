@@ -26,6 +26,8 @@
     scanPortsCache: [],
     collapsedNodeGroups: new Set(JSON.parse(localStorage.getItem('rg_collapsed_node_gws') || '[]')),
     collapsedRuleGroups: new Set(JSON.parse(localStorage.getItem('rg_collapsed_rule_gws') || '[]')),
+    expandedTopoGws: new Set(),
+    lastTopoSignature: '',
     nodeType: 'linux',
     nodeTypeFilter: '',
     nodeAuthType: 'password',
@@ -612,6 +614,8 @@
       : (effectivePublicHost() || 'Control Plane');
 
     if (!gws.length) {
+      if (state.lastTopoSignature === `empty:${masterLabel}`) return;
+      state.lastTopoSignature = `empty:${masterLabel}`;
       box.innerHTML = `
         <div class="topo-empty-state">
           <span>控制平面 <code>${esc(masterLabel)}</code> 已就绪，尚未接入中继节点。</span>
@@ -623,10 +627,43 @@
       return;
     }
 
-    const gwSlots = gws.map((gw) => ({
-      gw,
-      children: state.nodes.filter((n) => Number(n.gatewayId) === Number(gw.id)),
-    })).map((s) => ({ ...s, rows: Math.max(1, s.children.length) }));
+    const TOPO_AUTO_LIMIT = 6;
+    const gwSlots = gws.map((gw) => {
+      const allChildren = state.nodes.filter((n) => Number(n.gatewayId) === Number(gw.id));
+      // Sort running/offline hosts first so auto-truncated view highlights the most important nodes
+      const sorted = allChildren.slice().sort((a, b) => {
+        const score = (n) => {
+          const rs = state.rules.filter((r) => r.nodeId === n.id || (Number(r.gatewayId) === Number(gw.id) && r.targetHost === n.host));
+          const hasRun = rs.some((r) => r.status === 'running');
+          if (hasRun) return 0;
+          if (n.status === 'offline') return 1;
+          return 2;
+        };
+        return score(a) - score(b) || a.id - b.id;
+      });
+      const expanded = state.expandedTopoGws.has(Number(gw.id));
+      const needsToggle = sorted.length > TOPO_AUTO_LIMIT;
+      const visibleChildren = needsToggle && !expanded ? sorted.slice(0, TOPO_AUTO_LIMIT) : sorted;
+      const hiddenCount = Math.max(0, sorted.length - visibleChildren.length);
+      const extraRow = needsToggle ? 1 : 0;
+      return { gw, allChildren: sorted, children: visibleChildren, hiddenCount, needsToggle, expanded, rows: Math.max(1, visibleChildren.length + extraRow) };
+    });
+
+    // Skip rebuilding DOM when topology structure/states/rules haven't changed (prevents 2s animation flicker & lost clicks)
+    const sig = JSON.stringify([
+      masterLabel,
+      gwSlots.map((s) => [
+        s.gw.id, s.gw.name, s.gw.status, s.gw.publicHost, s.gw.localIp, s.gw.activeRuleCount, s.gw.ruleCount,
+        s.expanded, s.hiddenCount,
+        s.children.map((n) => {
+          const nrs = state.rules.filter((r) => r.nodeId === n.id || (Number(r.gatewayId) === Number(s.gw.id) && r.targetHost === n.host));
+          const run = nrs.filter((r) => r.status === 'running').map((r) => `${r.listenPort}>${r.targetPort}`);
+          return [n.id, n.name, n.host, n.sshPort, n.nodeType, n.status, nrs.length, run];
+        }),
+      ]),
+    ]);
+    if (sig === state.lastTopoSignature) return;
+    state.lastTopoSignature = sig;
 
     const totalRows = gwSlots.reduce((acc, s) => acc + s.rows, 0);
     const headerH = 26;
@@ -726,6 +763,17 @@
             </g>
           `);
         });
+        if (slot.needsToggle) {
+          const ty = curY + slot.children.length * rowH + rowH / 2;
+          const toggleLabel = slot.expanded ? '收起节点 ▲' : `展开其余 ${slot.hiddenCount} 台 ▼`;
+          edges.push(`<path class="topo-edge" d="M ${gwX + gwW} ${gwCy} C ${gwX + gwW + 58} ${gwCy}, ${nodeX - 58} ${ty}, ${nodeX} ${ty}" style="stroke-dasharray:3 4" />`);
+          nodesSvg.push(`
+            <g class="topo-node" data-action="topo-toggle-expand" data-id="${gw.id}">
+              <rect class="topo-box empty-slot" x="${nodeX}" y="${ty - 19}" width="${nodeW}" height="38" rx="9" />
+              <text class="topo-pill-text" x="${nodeX + nodeW / 2}" y="${ty + 4}" text-anchor="middle">${esc(toggleLabel)}</text>
+            </g>
+          `);
+        }
       }
 
       curY += blockH + gapH;
@@ -764,6 +812,9 @@
               </button>
             `;
           }).join('');
+      const toggleHtml = slot.needsToggle
+        ? `<button type="button" class="tm-host tm-host-toggle" data-action="topo-toggle-expand" data-id="${gw.id}">${slot.expanded ? '收起多余主机 ▲' : `展开其余 ${slot.hiddenCount} 台主机 ▼`}</button>`
+        : '';
       return `
         <div class="tm-branch ${gwOnline ? (gw.activeRuleCount > 0 ? 'active' : '') : 'offline'}">
           <button type="button" class="tm-relay" data-action="gw-view-nodes" data-id="${gw.id}">
@@ -778,6 +829,7 @@
           </button>
           <div class="tm-children ${gwOnline && gw.activeRuleCount > 0 ? 'active' : ''}">
             ${hostsHtml}
+            ${toggleHtml}
           </div>
         </div>
       `;
@@ -2591,6 +2643,10 @@
           });
         } else if (action === 'gw-add-node') {
           openNodeModal(null, id);
+        } else if (action === 'topo-toggle-expand') {
+          if (state.expandedTopoGws.has(id)) state.expandedTopoGws.delete(id);
+          else state.expandedTopoGws.add(id);
+          renderTopology();
         } else if (action === 'gw-view-nodes') {
           $('nodes-filter-gw').value = String(id);
           renderNodes();

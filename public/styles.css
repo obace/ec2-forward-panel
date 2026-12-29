@@ -880,7 +880,8 @@ code {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 18px 20px;
-  overflow-x: auto;
+  max-height: 560px;
+  overflow: auto;
 }
 .topo-svg { width: 100%; min-width: 720px; display: block; }
 .topo-col-label {
@@ -2133,7 +2134,7 @@ button, a, .switch, .fp-btn, .seg-btn, .launch-tile { touch-action: manipulation
   .topo-section { margin-bottom: 12px; }
   .card-header { margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
   .topo-legend { display: none; }
-  .topology-canvas { padding: 12px; overflow-x: visible; }
+  .topology-canvas { padding: 12px; max-height: 620px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
   .topo-svg { display: none; }
   .topo-mobile-tree {
     display: flex;
@@ -2256,7 +2257,8 @@ button, a, .switch, .fp-btn, .seg-btn, .launch-tile { touch-action: manipulation
   }
   .tm-host.active::before { background: var(--accent); opacity: 0.7; }
   .tm-host:active { border-color: var(--accent-border); background: var(--bg-hover); }
-  .tm-host-empty {
+  .tm-host-empty,
+  .tm-host-toggle {
     border-style: dashed;
     border-color: var(--border-strong);
     background: transparent;
@@ -2264,6 +2266,12 @@ button, a, .switch, .fp-btn, .seg-btn, .launch-tile { touch-action: manipulation
     font-size: 12px;
     text-align: center;
     padding: 10px;
+  }
+  .tm-host-toggle {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    font-weight: 600;
   }
   .tm-host-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .tm-host-name { font-size: 13px; font-weight: 650; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
