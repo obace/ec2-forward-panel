@@ -1934,7 +1934,127 @@
     }
   }
 
-  // Web SSH
+  // Web SSH — Enhanced Terminal (Clipboard, Quick Keys, Timer, Font Scaling, Multi-line Paste Guard)
+  const SSH_TERM_THEME = {
+    background: '#070b14',
+    foreground: '#e2e8f0',
+    cursor: '#38bdf8',
+    cursorAccent: '#070b14',
+    selectionBackground: 'rgba(56, 189, 248, 0.3)',
+    black: '#1e293b',
+    red: '#fb7185',
+    green: '#34d399',
+    yellow: '#fbbf24',
+    blue: '#60a5fa',
+    magenta: '#c084fc',
+    cyan: '#38bdf8',
+    white: '#e2e8f0',
+    brightBlack: '#64748b',
+    brightRed: '#fda4af',
+    brightGreen: '#6ee7b7',
+    brightYellow: '#fde68a',
+    brightBlue: '#93c5fd',
+    brightMagenta: '#d8b4fe',
+    brightCyan: '#7dd3fc',
+    brightWhite: '#f8fafc',
+  };
+
+  function getSavedSshFontSize(isMobile) {
+    const saved = Number(localStorage.getItem('ec2panel_ssh_fontsize'));
+    if (Number.isFinite(saved) && saved >= 10 && saved <= 20) return saved;
+    return isMobile ? 12 : 13;
+  }
+
+  function startSshTimer() {
+    stopSshTimer();
+    const el = $('ssh-timer');
+    if (!el) return;
+    const start = Date.now();
+    el.textContent = '00:00';
+    state.sshTimerId = setInterval(() => {
+      const sec = Math.floor((Date.now() - start) / 1000);
+      const h = Math.floor(sec / 3600);
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      el.textContent = h > 0 ? `${String(h).padStart(2, '0')}:${m}:${s}` : `${m}:${s}`;
+    }, 1000);
+  }
+
+  function stopSshTimer() {
+    if (state.sshTimerId) {
+      clearInterval(state.sshTimerId);
+      state.sshTimerId = null;
+    }
+  }
+
+  async function copyTerminalSelection() {
+    if (!state.term) return false;
+    const sel = state.term.getSelection();
+    if (!sel) {
+      toast('请先在终端内选中要复制的文本', 'info', 1800);
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(sel);
+      toast(`已复制 ${sel.length} 个字符`, 'success', 1500);
+      return true;
+    } catch {
+      return copyText(sel, '已复制选中内容');
+    }
+  }
+
+  function sendTextToTerminalWithGuard(rawText) {
+    if (!state.term || !state.sshWs || state.sshWs.readyState !== 1) {
+      toast('终端未连接', 'warning', 2000);
+      return;
+    }
+    const text = String(rawText || '').replace(/\r\n/g, '\n');
+    if (!text) return;
+    const lines = text.split('\n').filter((l) => l.length > 0);
+    const doPaste = () => {
+      if (!state.term) return;
+      if (typeof state.term.paste === 'function') state.term.paste(text);
+      else state.sshWs.send(JSON.stringify({ type: 'data', data: text }));
+      state.term.focus();
+    };
+    if (lines.length >= 2) {
+      const preview = lines.slice(0, 5).map((l) => (l.length > 64 ? `${l.slice(0, 64)}…` : l)).join('\n');
+      confirmAction(
+        '确认粘贴多行命令',
+        `即将向远程终端粘贴 ${lines.length} 行文本：\n\n${preview}${lines.length > 5 ? '\n...' : ''}`,
+        doPaste
+      );
+    } else {
+      doPaste();
+    }
+  }
+
+  async function pasteIntoTerminal() {
+    let text = '';
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        text = window.prompt('浏览器拒绝自动读取剪贴板，请在此粘贴要发送的命令：') || '';
+      }
+    } else {
+      text = window.prompt('当前环境不支持直接读取剪贴板，请在此粘贴要发送的命令：') || '';
+    }
+    if (text) sendTextToTerminalWithGuard(text);
+  }
+
+  function adjustSshFontSize(delta) {
+    if (!state.term) return;
+    const next = Math.max(10, Math.min(20, (state.term.options.fontSize || 13) + delta));
+    state.term.options.fontSize = next;
+    localStorage.setItem('ec2panel_ssh_fontsize', String(next));
+    if (state.fitAddon) {
+      try { state.fitAddon.fit(); } catch (_) {}
+    }
+    toast(`终端字号：${next}px`, 'info', 1200);
+    state.term.focus();
+  }
+
   function openWebSSH(nodeId) {
     const node = state.nodes.find((n) => n.id === Number(nodeId));
     if (!node) return;
@@ -1944,9 +2064,14 @@
     $('ssh-title').textContent = `${node.name} · ${node.username}@${node.host}:${node.sshPort}`;
     $('ssh-status-dot').className = 'status-dot warn';
     $('ssh-status-text').textContent = '连接中';
+    if ($('ssh-timer')) $('ssh-timer').textContent = '00:00';
     const isMobile = window.innerWidth <= 720;
     const savedCollapsed = localStorage.getItem('ec2panel_ssh_drawer_collapsed');
-    $('ssh-scripts-drawer').classList.toggle('collapsed', isMobile ? true : savedCollapsed === '1');
+    const drawerCollapsed = isMobile ? true : savedCollapsed === '1';
+    $('ssh-scripts-drawer').classList.toggle('collapsed', drawerCollapsed);
+    $('ssh-scripts-toggle').classList.toggle('active-soft', !drawerCollapsed);
+    const autoCopyEl = $('ssh-auto-copy');
+    if (autoCopyEl) autoCopyEl.checked = localStorage.getItem('ec2panel_ssh_autocopy') === '1';
     renderDrawerScripts();
     openModal('ssh-modal');
 
@@ -1954,10 +2079,16 @@
     container.innerHTML = '';
     const term = new window.Terminal({
       cursorBlink: true,
-      scrollback: 3000,
-      fontSize: isMobile ? 12 : 13,
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: { background: '#06090f', foreground: '#f1f5f9', cursor: '#38bdf8', selectionBackground: 'rgba(56, 189, 248, 0.28)' },
+      cursorStyle: 'bar',
+      cursorWidth: 2,
+      scrollback: 5000,
+      lineHeight: 1.24,
+      letterSpacing: 0.15,
+      macOptionIsMeta: true,
+      rightClickSelectsWord: false,
+      fontSize: getSavedSshFontSize(isMobile),
+      fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      theme: SSH_TERM_THEME,
     });
     const fitAddon = new window.FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -1969,6 +2100,44 @@
     refit();
     requestAnimationFrame(refit);
     term.focus();
+
+    // Auto-copy selection when user enables "划词复制"
+    term.onSelectionChange(() => {
+      if (localStorage.getItem('ec2panel_ssh_autocopy') !== '1') return;
+      const sel = term.getSelection();
+      if (sel && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(sel).catch(() => {});
+      }
+    });
+
+    // Keyboard shortcuts: Ctrl+Shift+C / Cmd+C (when selected) copy; Ctrl+Shift+V / Cmd+V paste with guard
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== 'keydown') return true;
+      const key = ev.key.toLowerCase();
+      const modCopy = (ev.ctrlKey && ev.shiftKey && key === 'c') || (ev.metaKey && !ev.ctrlKey && key === 'c' && term.hasSelection());
+      if (modCopy) {
+        ev.preventDefault();
+        copyTerminalSelection();
+        return false;
+      }
+      const modPaste = (ev.ctrlKey && ev.shiftKey && key === 'v') || (ev.metaKey && !ev.ctrlKey && key === 'v');
+      if (modPaste) {
+        ev.preventDefault();
+        pasteIntoTerminal();
+        return false;
+      }
+      return true;
+    });
+
+    // Classic PuTTY/FinalShell right-click: copy if selected, else paste
+    container.oncontextmenu = (ev) => {
+      ev.preventDefault();
+      if (term.hasSelection()) {
+        copyTerminalSelection().then(() => term.clearSelection());
+      } else {
+        pasteIntoTerminal();
+      }
+    };
 
     state.term = term;
     state.fitAddon = fitAddon;
@@ -1986,14 +2155,31 @@
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'data') term.write(msg.data);
-        else if (msg.type === 'ready') { $('ssh-status-dot').className = 'status-dot online'; $('ssh-status-text').textContent = '已连接'; refit(); term.focus(); }
+        else if (msg.type === 'ready') {
+          $('ssh-status-dot').className = 'status-dot online';
+          $('ssh-status-text').textContent = '已连接';
+          startSshTimer();
+          refit();
+          term.focus();
+        }
         else if (msg.type === 'status') { $('ssh-status-text').textContent = msg.message; }
-        else if (msg.type === 'error') { $('ssh-status-dot').className = 'status-dot offline'; $('ssh-status-text').textContent = '失败'; term.writeln(`\r\n\x1b[31m[错误] ${msg.message}\x1b[0m`); }
-        else if (msg.type === 'exit') { $('ssh-status-dot').className = 'status-dot warn'; $('ssh-status-text').textContent = '已断开'; term.writeln(`\r\n\x1b[33m[${msg.message}]\x1b[0m`); }
+        else if (msg.type === 'error') {
+          stopSshTimer();
+          $('ssh-status-dot').className = 'status-dot offline';
+          $('ssh-status-text').textContent = '失败';
+          term.writeln(`\r\n\x1b[31m[错误] ${msg.message}\x1b[0m`);
+        }
+        else if (msg.type === 'exit') {
+          stopSshTimer();
+          $('ssh-status-dot').className = 'status-dot warn';
+          $('ssh-status-text').textContent = '已断开';
+          term.writeln(`\r\n\x1b[33m[${msg.message}]\x1b[0m`);
+        }
       } catch (_) {}
     };
     ws.onclose = () => {
       if (state.sshWs === ws) {
+        stopSshTimer();
         $('ssh-status-dot').className = 'status-dot offline';
         if ($('ssh-status-text').textContent === '已连接') $('ssh-status-text').textContent = '已断开';
       }
@@ -2003,6 +2189,7 @@
   }
 
   function closeWebSSH(hideModal = true) {
+    stopSshTimer();
     if (state.termResizeObserver) { try { state.termResizeObserver.disconnect(); } catch (_) {} state.termResizeObserver = null; }
     if (state.sshWs) { const ws = state.sshWs; state.sshWs = null; try { ws.close(); } catch (_) {} }
     if (state.term) { try { state.term.dispose(); } catch (_) {} state.term = null; state.fitAddon = null; }
@@ -2559,9 +2746,51 @@
     });
     $('ssh-scripts-toggle').addEventListener('click', () => {
       const collapsed = $('ssh-scripts-drawer').classList.toggle('collapsed');
+      $('ssh-scripts-toggle').classList.toggle('active-soft', !collapsed);
       localStorage.setItem('ec2panel_ssh_drawer_collapsed', collapsed ? '1' : '0');
       setTimeout(() => { if (state.fitAddon) state.fitAddon.fit(); }, 60);
     });
+    if ($('ssh-copy-btn')) $('ssh-copy-btn').addEventListener('click', () => copyTerminalSelection());
+    if ($('ssh-paste-btn')) $('ssh-paste-btn').addEventListener('click', () => pasteIntoTerminal());
+    if ($('ssh-clear-btn')) $('ssh-clear-btn').addEventListener('click', () => {
+      if (state.sshWs && state.sshWs.readyState === 1) state.sshWs.send(JSON.stringify({ type: 'data', data: '\x0c' }));
+      if (state.term) state.term.focus();
+    });
+    if ($('ssh-font-dec')) $('ssh-font-dec').addEventListener('click', () => adjustSshFontSize(-1));
+    if ($('ssh-font-inc')) $('ssh-font-inc').addEventListener('click', () => adjustSshFontSize(1));
+    if ($('ssh-auto-copy')) $('ssh-auto-copy').addEventListener('change', (e) => {
+      localStorage.setItem('ec2panel_ssh_autocopy', e.target.checked ? '1' : '0');
+      toast(e.target.checked ? '已开启划词自动复制' : '已关闭划词自动复制', 'info', 1400);
+    });
+    const keybar = $('terminal-keybar');
+    if (keybar) {
+      keybar.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-term-key]');
+        if (!btn) return;
+        const k = btn.dataset.termKey;
+        if (k === 'copy') { copyTerminalSelection(); return; }
+        if (k === 'paste') { pasteIntoTerminal(); return; }
+        const seqMap = {
+          esc: '\x1b',
+          tab: '\t',
+          'ctrl-c': '\x03',
+          'ctrl-d': '\x04',
+          'ctrl-z': '\x1a',
+          'ctrl-l': '\x0c',
+          up: '\x1b[A',
+          down: '\x1b[B',
+          right: '\x1b[C',
+          left: '\x1b[D',
+          home: '\x1b[H',
+          end: '\x1b[F',
+        };
+        const seq = seqMap[k];
+        if (seq && state.sshWs && state.sshWs.readyState === 1) {
+          state.sshWs.send(JSON.stringify({ type: 'data', data: seq }));
+        }
+        if (state.term) state.term.focus();
+      });
+    }
     $('ssh-close-btn').addEventListener('click', () => closeWebSSH(true));
     $('ssh-reconnect-btn').addEventListener('click', () => { if (state.sshNodeId) openWebSSH(state.sshNodeId); });
     $('ssh-fullscreen-btn').addEventListener('click', () => {

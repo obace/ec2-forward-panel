@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=13" />
   <link rel="manifest" href="/site.webmanifest?v=13" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
-  <link rel="stylesheet" href="/styles.css?v=28" />
+  <link rel="stylesheet" href="/styles.css?v=29" />
 </head>
 <body>
   <!-- Atmospheric Glass Split Login -->
@@ -1212,32 +1212,72 @@
     <div class="modal modal-terminal" id="ssh-modal-box">
       <div class="terminal-header">
         <div class="terminal-title">
+          <div class="term-dots" aria-hidden="true">
+            <span class="td-red"></span><span class="td-amber"></span><span class="td-green"></span>
+          </div>
           <span id="ssh-status-dot" class="status-dot"></span>
           <strong id="ssh-title">Web SSH</strong>
-          <span id="ssh-status-text" class="muted-inline">连接中</span>
+          <span id="ssh-status-text" class="term-status-pill">连接中</span>
+          <span id="ssh-timer" class="term-timer mono tabular desktop-only">00:00</span>
         </div>
         <div class="terminal-actions">
-          <button id="ssh-scripts-toggle" class="btn btn-xs btn-secondary">命令模板</button>
-          <button id="ssh-reconnect-btn" class="btn btn-xs btn-secondary">重连</button>
-          <button id="ssh-fullscreen-btn" class="btn btn-xs btn-secondary">全屏</button>
-          <button id="ssh-close-btn" class="btn btn-xs btn-danger-outline">关闭</button>
+          <div class="term-action-group desktop-only">
+            <button type="button" id="ssh-copy-btn" class="btn btn-xs btn-term" title="复制选中内容 (Ctrl+Shift+C)">复制</button>
+            <button type="button" id="ssh-paste-btn" class="btn btn-xs btn-term" title="粘贴命令到终端 (Ctrl+Shift+V / 右键)">粘贴</button>
+            <button type="button" id="ssh-clear-btn" class="btn btn-xs btn-term" title="清屏 (Ctrl+L)">清屏</button>
+          </div>
+          <div class="term-font-group desktop-only">
+            <button type="button" id="ssh-font-dec" class="btn btn-xs btn-term" title="缩小字号">A-</button>
+            <button type="button" id="ssh-font-inc" class="btn btn-xs btn-term" title="放大字号">A+</button>
+          </div>
+          <button type="button" id="ssh-scripts-toggle" class="btn btn-xs btn-term active-soft">命令模板</button>
+          <button type="button" id="ssh-reconnect-btn" class="btn btn-xs btn-term">重连</button>
+          <button type="button" id="ssh-fullscreen-btn" class="btn btn-xs btn-term">全屏</button>
+          <button type="button" id="ssh-close-btn" class="btn btn-xs btn-danger-outline">关闭</button>
         </div>
       </div>
       <div class="terminal-body">
-        <div id="terminal-container" class="terminal-container"></div>
+        <div class="terminal-stage">
+          <div id="terminal-container" class="terminal-container"></div>
+          <div class="terminal-keybar" id="terminal-keybar" aria-label="终端快捷键栏">
+            <button type="button" class="tk-btn" data-term-key="esc">Esc</button>
+            <button type="button" class="tk-btn" data-term-key="tab">Tab</button>
+            <button type="button" class="tk-btn accent" data-term-key="ctrl-c">Ctrl+C</button>
+            <button type="button" class="tk-btn" data-term-key="ctrl-d">Ctrl+D</button>
+            <button type="button" class="tk-btn" data-term-key="ctrl-z">Ctrl+Z</button>
+            <button type="button" class="tk-btn" data-term-key="ctrl-l">Ctrl+L</button>
+            <span class="tk-sep" aria-hidden="true"></span>
+            <button type="button" class="tk-btn" data-term-key="up" title="上一条命令">↑</button>
+            <button type="button" class="tk-btn" data-term-key="down" title="下一条命令">↓</button>
+            <button type="button" class="tk-btn" data-term-key="left">←</button>
+            <button type="button" class="tk-btn" data-term-key="right">→</button>
+            <button type="button" class="tk-btn desktop-only" data-term-key="home">Home</button>
+            <button type="button" class="tk-btn desktop-only" data-term-key="end">End</button>
+            <span class="tk-sep" aria-hidden="true"></span>
+            <button type="button" class="tk-btn" data-term-key="copy">复制</button>
+            <button type="button" class="tk-btn" data-term-key="paste">粘贴</button>
+          </div>
+        </div>
         <aside id="ssh-scripts-drawer" class="ssh-scripts-drawer">
           <div class="drawer-head">
             <strong>命令模板</strong>
-            <button type="button" id="drawer-add-script" class="btn btn-xs btn-secondary">+ 新建</button>
+            <button type="button" id="drawer-add-script" class="btn btn-xs btn-term">+ 新建</button>
           </div>
           <div class="drawer-tools">
-            <input id="drawer-scripts-search" type="search" class="drawer-search" placeholder="筛选模板" />
-            <label class="checkbox-row drawer-autorun">
-              <input id="drawer-auto-exec" type="checkbox" checked />
-              <span>点击后自动执行</span>
-            </label>
+            <input id="drawer-scripts-search" type="search" class="drawer-search" placeholder="筛选模板..." />
+            <div class="drawer-toggles">
+              <label class="checkbox-row drawer-autorun">
+                <input id="drawer-auto-exec" type="checkbox" checked />
+                <span>点击自动执行</span>
+              </label>
+              <label class="checkbox-row drawer-autorun" title="鼠标划选文本后自动复制到剪贴板">
+                <input id="ssh-auto-copy" type="checkbox" />
+                <span>划词复制</span>
+              </label>
+            </div>
           </div>
           <div id="drawer-scripts-list" class="drawer-scripts-list"></div>
+          <div class="drawer-foot mono">右键：有选区复制 / 无选区粘贴</div>
         </aside>
       </div>
     </div>
@@ -1387,6 +1427,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=28"></script>
+  <script src="/app.js?v=29"></script>
 </body>
 </html>
