@@ -947,7 +947,10 @@
           <div class="form-row">
             <div class="form-group">
               <label>监听地址</label>
-              <input id="rule-listen-host" type="text" value="0.0.0.0" />
+              <select id="rule-listen-host">
+                <option value="0.0.0.0">0.0.0.0 (仅 IPv4)</option>
+                <option value="::">:: (IPv4 + IPv6 双栈)</option>
+              </select>
             </div>
             <div class="form-group">
               <label>监听端口 *</label>
@@ -1427,6 +1430,6 @@
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/app.js?v=29"></script>
+  <script src="/app.js?v=30"></script>
 </body>
 </html>

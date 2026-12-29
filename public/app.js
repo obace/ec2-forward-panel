@@ -1794,7 +1794,9 @@
     const lp = $('rule-listen-port').value || '?';
     const th = $('rule-target-host').value || '?';
     const tp = $('rule-target-port').value || '?';
-    $('rule-preview').textContent = `${$('rule-protocol').value.toUpperCase()} · ${pub}:${lp}  →  ${th}:${tp}`;
+    const lh = $('rule-listen-host')?.value || '0.0.0.0';
+    const stackTag = lh === '::' ? ' (双栈)' : '';
+    $('rule-preview').textContent = `${$('rule-protocol').value.toUpperCase()}${stackTag} · ${pub}:${lp}  →  ${th}:${tp}`;
   }
 
   async function suggestFreePort(base = null) {
@@ -1824,7 +1826,17 @@
     $('rule-node-id').value = src.nodeId || '';
     $('rule-name').value = src.name || '';
     $('rule-protocol').value = src.protocol || 'tcp';
-    $('rule-listen-host').value = src.listenHost || '0.0.0.0';
+    const listenHostSelect = $('rule-listen-host');
+    const listenHostVal = src.listenHost || '0.0.0.0';
+    Array.from(listenHostSelect.querySelectorAll('option[data-custom="1"]')).forEach((el) => el.remove());
+    if (!Array.from(listenHostSelect.options).some((opt) => opt.value === listenHostVal)) {
+      const opt = document.createElement('option');
+      opt.value = listenHostVal;
+      opt.textContent = `${listenHostVal} (自定义)`;
+      opt.dataset.custom = '1';
+      listenHostSelect.appendChild(opt);
+    }
+    listenHostSelect.value = listenHostVal;
     $('rule-listen-port').value = src.listenPort || '';
     $('rule-target-host').value = src.targetHost || '';
     $('rule-target-port').value = src.targetPort || '';
@@ -2601,7 +2613,7 @@
         updateRulePreview();
       }
     });
-    ['rule-protocol', 'rule-listen-port', 'rule-target-host', 'rule-target-port'].forEach((id) => {
+    ['rule-protocol', 'rule-listen-host', 'rule-listen-port', 'rule-target-host', 'rule-target-port'].forEach((id) => {
       $(id).addEventListener('input', updateRulePreview);
       $(id).addEventListener('change', updateRulePreview);
     });
