@@ -1835,6 +1835,7 @@
     container.innerHTML = '';
     const term = new window.Terminal({
       cursorBlink: true,
+      scrollback: 3000,
       fontSize: isMobile ? 12 : 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       theme: { background: '#06090f', foreground: '#f1f5f9', cursor: '#38bdf8', selectionBackground: 'rgba(56, 189, 248, 0.28)' },
@@ -1842,11 +1843,21 @@
     const fitAddon = new window.FitAddon.FitAddon();
     term.loadAddon(fitAddon);
     term.open(container);
-    fitAddon.fit();
+    const refit = () => {
+      if (state.fitAddon !== fitAddon) return;
+      try { fitAddon.fit(); } catch (_) {}
+    };
+    refit();
+    requestAnimationFrame(refit);
     term.focus();
 
     state.term = term;
     state.fitAddon = fitAddon;
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(() => refit());
+      ro.observe(container);
+      state.termResizeObserver = ro;
+    }
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${window.location.host}/ws/ssh/${node.id}?cols=${term.cols}&rows=${term.rows}`);
@@ -1856,7 +1867,7 @@
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'data') term.write(msg.data);
-        else if (msg.type === 'ready') { $('ssh-status-dot').className = 'status-dot online'; $('ssh-status-text').textContent = '已连接'; term.focus(); }
+        else if (msg.type === 'ready') { $('ssh-status-dot').className = 'status-dot online'; $('ssh-status-text').textContent = '已连接'; refit(); term.focus(); }
         else if (msg.type === 'status') { $('ssh-status-text').textContent = msg.message; }
         else if (msg.type === 'error') { $('ssh-status-dot').className = 'status-dot offline'; $('ssh-status-text').textContent = '失败'; term.writeln(`\r\n\x1b[31m[错误] ${msg.message}\x1b[0m`); }
         else if (msg.type === 'exit') { $('ssh-status-dot').className = 'status-dot warn'; $('ssh-status-text').textContent = '已断开'; term.writeln(`\r\n\x1b[33m[${msg.message}]\x1b[0m`); }
@@ -1873,6 +1884,7 @@
   }
 
   function closeWebSSH(hideModal = true) {
+    if (state.termResizeObserver) { try { state.termResizeObserver.disconnect(); } catch (_) {} state.termResizeObserver = null; }
     if (state.sshWs) { const ws = state.sshWs; state.sshWs = null; try { ws.close(); } catch (_) {} }
     if (state.term) { try { state.term.dispose(); } catch (_) {} state.term = null; state.fitAddon = null; }
     if (hideModal) { $('ssh-modal-box').classList.remove('fullscreen'); closeModal('ssh-modal'); }
